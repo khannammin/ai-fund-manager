@@ -1,0 +1,521 @@
+{% extends "base.html" %}
+
+{% block content %}
+<div class="space-y-6">
+  <!-- 상단 타이틀 + 핵심 실행 버튼 -->
+  <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+    <div>
+      <h1 class="text-xl sm:text-2xl font-extrabold text-toss-ink tracking-tight">AI 진화 · 복기</h1>
+      <p class="text-xs sm:text-sm text-toss-sub mt-1">
+        추천 종목의 배당 포함 총수익률(Alpha)을 자동 채점하고, 승인형으로 전략 버전을 진화시킵니다.
+      </p>
+    </div>
+    <div class="flex flex-wrap items-center gap-2 shrink-0">
+      <button
+        type="button"
+        id="btn-score-recs"
+        onclick="runScoreUpdate()"
+        class="px-3.5 py-2.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-toss-ink text-xs sm:text-sm font-semibold transition cursor-pointer disabled:opacity-50"
+      >
+        수익률 채점 업데이트
+      </button>
+      <button
+        type="button"
+        id="btn-run-diag"
+        onclick="runAiSelfDiagnosis()"
+        class="px-4 py-2.5 rounded-xl bg-toss-blue hover:bg-toss-blueDark text-white text-xs sm:text-sm font-semibold transition cursor-pointer disabled:opacity-50"
+      >
+        AI 자가진단 실행
+      </button>
+    </div>
+  </div>
+
+  <!-- 카드 1: 상단 요약 카드 3개 -->
+  <section class="grid grid-cols-1 sm:grid-cols-3 gap-4">
+    <div class="toss-card p-5">
+      <div class="text-xs text-toss-sub font-medium">누적 추천 승률</div>
+      <div class="mt-1.5 text-2xl font-extrabold text-toss-ink">
+        {% if evo.scorecard.scored_count > 0 %}{{ evo.scorecard.win_rate_pct }}%{% else %}--{% endif %}
+      </div>
+      <div class="mt-1 text-[11px] text-toss-muted">
+        채점 완료 {{ evo.scorecard.scored_count }}건 (성공 {{ evo.scorecard.wins }} · 부진 {{ evo.scorecard.losses }})
+      </div>
+    </div>
+
+    <div class="toss-card p-5">
+      <div class="text-xs text-toss-sub font-medium">S&amp;P500 대비 평균 초과수익률 (Alpha)</div>
+      <div class="mt-1.5 text-2xl font-extrabold {% if evo.scorecard.avg_alpha_pct >= 0 %}text-toss-blue{% else %}text-toss-danger{% endif %}">
+        {% if evo.scorecard.scored_count > 0 %}
+          {% if evo.scorecard.avg_alpha_pct >= 0 %}+{% endif %}{{ evo.scorecard.avg_alpha_pct }}%p
+        {% else %}--{% endif %}
+      </div>
+      <div class="mt-1 text-[11px] text-toss-muted">
+        배당 포함 총수익률 평균 {% if evo.scorecard.scored_count > 0 %}{% if evo.scorecard.avg_total_return_pct >= 0 %}+{% endif %}{{ evo.scorecard.avg_total_return_pct }}%{% else %}-{% endif %}
+      </div>
+    </div>
+
+    <div class="toss-card p-5">
+      <div class="flex items-center justify-between">
+        <span class="text-xs text-toss-sub font-medium">현재 활성 전략 버전</span>
+        <span class="px-2 py-0.5 rounded-full text-[11px] font-bold bg-toss-blueSoft text-toss-blue">ACTIVE</span>
+      </div>
+      <div class="mt-1.5 text-2xl font-extrabold text-toss-ink">{{ evo.active_strategy.version }}</div>
+      <div class="mt-1 text-[11px] text-toss-muted">
+        버핏 {{ evo.active_strategy.params.min_buffett_score }}점↑ · 할인율 {{ (evo.active_strategy.params.min_discount_rate * 100) | round(1) }}%↑ (종목 발굴 즉시 반영)
+      </div>
+    </div>
+  </section>
+
+  <!-- 카드 2: AI 자가진단 리포트 & 승인형 전략 진화 (적용하기 / 되돌리기) -->
+  <section class="toss-card p-6 space-y-5">
+    <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+      <div>
+        <div class="flex flex-wrap items-center gap-2">
+          <h2 class="text-base font-bold text-toss-ink">AI 자가진단 &amp; 승인형 전략 진화</h2>
+          {% if evo.latest_report_version %}
+            {% set rep = evo.latest_report_version.diagnosis_report %}
+            <span class="px-2 py-0.5 rounded-md text-[11px] font-semibold {% if rep.is_ai_generated %}bg-toss-blueSoft text-toss-blue{% else %}bg-slate-100 text-toss-sub{% endif %}">
+              {% if rep.is_ai_generated %}✨{% else %}⚙️{% endif %} {{ rep.source_label or ('Gemini AI 분석' if rep.is_ai_generated else '규칙 기반 분석 (폴백)') }}
+            </span>
+          {% endif %}
+        </div>
+        <p class="text-xs text-toss-sub mt-1">
+          AI는 전략을 자동 덮어쓰지 않습니다. 변경 전/후 비교를 보고 <strong>[적용하기]</strong>를 눌러야 활성화되며, 고정 가드레일(15%/30%/5%)은 절대 변경되지 않습니다.
+        </p>
+      </div>
+
+      <!-- 샘플 관리 버튼 (체험용 시드 + 실전 전 일괄 삭제) -->
+      <div class="flex flex-wrap items-center gap-2 shrink-0">
+        {% if evo.sample_count == 0 and evo.real_count == 0 %}
+        <button
+          type="button"
+          onclick="seedSampleScores()"
+          class="px-3 py-1.5 rounded-xl bg-toss-blueSoft hover:bg-blue-100 text-toss-blue text-xs font-semibold transition cursor-pointer"
+        >
+          샘플 성적표 불러오기 (4건)
+        </button>
+        {% endif %}
+        {% if evo.sample_count > 0 %}
+        <button
+          type="button"
+          onclick="clearSampleScores()"
+          class="px-3 py-1.5 rounded-xl bg-red-50 hover:bg-red-100 text-toss-danger text-xs font-semibold transition cursor-pointer"
+        >
+          샘플 전체 삭제 ({{ evo.sample_count }}건)
+        </button>
+        {% endif %}
+      </div>
+    </div>
+
+    <!-- 제안된 전략 개선안 (PROPOSED) 변경 전/후 비교 카드 -->
+    {% if evo.proposed_strategy %}
+    <div class="rounded-2xl border border-blue-200 bg-toss-blueSoft/35 p-5 space-y-4">
+      <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+        <div>
+          <div class="flex items-center gap-2">
+            <span class="px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-toss-blue text-white">승인 대기</span>
+            <span class="font-extrabold text-sm text-toss-ink">
+              {{ evo.active_strategy.version }} → {{ evo.proposed_strategy.version }} 전략 개선안
+            </span>
+          </div>
+          <p class="text-xs text-toss-sub mt-1">{{ evo.proposed_strategy.change_summary }}</p>
+        </div>
+        <button
+          type="button"
+          onclick="activateStrategy('{{ evo.proposed_strategy.version }}', '적용')"
+          class="px-4 py-2 rounded-xl bg-toss-blue hover:bg-toss-blueDark text-white text-xs font-bold transition cursor-pointer shrink-0"
+        >
+          {{ evo.proposed_strategy.version }} 적용하기
+        </button>
+      </div>
+
+      <!-- 변경 전/후 비교 리스트 -->
+      <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2.5 text-xs">
+        {% for row in evo.proposed_diff %}
+        <div class="rounded-xl bg-white border {% if row.changed %}border-blue-200{% else %}border-slate-100{% endif %} px-3.5 py-2.5 flex items-center justify-between gap-2">
+          <span class="text-toss-sub font-medium">{{ row.label }}</span>
+          <span class="font-bold {% if row.changed %}text-toss-blue{% else %}text-toss-ink{% endif %}">
+            {{ row.before }} → {{ row.after }}
+          </span>
+        </div>
+        {% endfor %}
+      </div>
+    </div>
+    {% endif %}
+
+    <!-- 최근 자가진단 3단 리포트 -->
+    {% if evo.latest_report_version and evo.latest_report_version.diagnosis_report.diagnosis %}
+      {% set diag = evo.latest_report_version.diagnosis_report.diagnosis %}
+      <div class="grid grid-cols-1 md:grid-cols-3 gap-3 text-xs">
+        <div class="rounded-2xl bg-toss-greenSoft/60 border border-emerald-100 p-4 space-y-1.5">
+          <div class="font-bold text-emerald-800">① 잘 맞춘 기준</div>
+          {% for line in diag.what_worked %}
+          <p class="text-toss-ink leading-relaxed">• {{ line }}</p>
+          {% endfor %}
+        </div>
+        <div class="rounded-2xl bg-amber-50/70 border border-amber-100 p-4 space-y-1.5">
+          <div class="font-bold text-amber-900">② 아쉬웠던 원인</div>
+          {% for line in diag.what_failed %}
+          <p class="text-toss-ink leading-relaxed">• {{ line }}</p>
+          {% endfor %}
+        </div>
+        <div class="rounded-2xl bg-slate-50 border border-slate-100 p-4 space-y-1.5">
+          <div class="font-bold text-toss-ink">③ 다음 달 개선 포인트</div>
+          {% for line in diag.next_month_focus %}
+          <p class="text-toss-ink leading-relaxed">• {{ line }}</p>
+          {% endfor %}
+        </div>
+      </div>
+    {% else %}
+      <div class="rounded-2xl bg-slate-50 border border-slate-100 p-5 text-center text-xs text-toss-sub">
+        아직 자가진단 리포트가 없습니다. <strong>[샘플 성적표 불러오기]</strong> 후 <strong>[AI 자가진단 실행]</strong>을 눌러 전략 진화 흐름을 바로 체험해 보세요!
+      </div>
+    {% endif %}
+
+    <!-- 전략 버전 히스토리 (언제든 되돌리기) -->
+    {% if evo.rollback_candidates %}
+    <div class="pt-3 border-t border-slate-100 space-y-2">
+      <div class="text-xs font-bold text-toss-sub">이전 전략 버전 (언제든 되돌리기 가능)</div>
+      <div class="flex flex-wrap gap-2">
+        {% for ver in evo.rollback_candidates %}
+        <div class="inline-flex items-center gap-2 rounded-xl bg-slate-50 border border-slate-200/80 px-3 py-1.5 text-xs">
+          <span class="font-bold text-toss-ink">{{ ver.version }}</span>
+          <span class="text-toss-muted">버핏 {{ ver.params.min_buffett_score }}점 · 할인 {{ (ver.params.min_discount_rate * 100) | round(0) | int }}%</span>
+          <button
+            type="button"
+            onclick="activateStrategy('{{ ver.version }}', '되돌리기')"
+            class="px-2.5 py-0.5 rounded-lg bg-white border border-slate-200 hover:bg-slate-100 text-toss-ink font-semibold cursor-pointer"
+          >
+            되돌리기
+          </button>
+        </div>
+        {% endfor %}
+      </div>
+    </div>
+    {% endif %}
+  </section>
+
+  <!-- 카드 3: 추천 성적 타임라인 (배당 포함 총수익률 & S&P500 Alpha) -->
+  <section class="toss-card overflow-hidden">
+    <div class="p-5 sm:p-6 border-b border-slate-100 flex items-center justify-between gap-3">
+      <div class="flex items-center gap-2">
+        <h2 class="text-base font-bold text-toss-ink">추천 성적 타임라인</h2>
+        <span class="text-xs font-semibold px-2 py-0.5 rounded-full bg-slate-100 text-toss-sub">
+          {{ evo.recommendations | length }}건
+        </span>
+      </div>
+      <span class="text-[11px] text-toss-muted">주가 변동 + 기간 배당금 포함 총수익률 기준</span>
+    </div>
+
+    {% if evo.recommendations %}
+    <div class="divide-y divide-slate-100">
+      {% for rec in evo.recommendations %}
+      <div class="p-5 sm:px-6 flex flex-col md:flex-row md:items-center justify-between gap-3 hover:bg-slate-50/70 transition">
+        <div class="space-y-1 min-w-0">
+          <div class="flex flex-wrap items-center gap-2">
+            <span class="font-bold text-sm text-toss-ink">{{ rec.name }}</span>
+            <span class="text-xs font-semibold text-toss-muted">{{ rec.ticker }}</span>
+            <span class="px-2 py-0.5 rounded-full text-[11px] font-bold
+              {% if rec.outcome_status == 'WIN' %}bg-toss-greenSoft text-emerald-700
+              {% elif rec.outcome_status == 'LOSS' %}bg-toss-dangerSoft text-toss-danger
+              {% else %}bg-slate-100 text-toss-sub{% endif %}">
+              {% if rec.outcome_status == 'WIN' %}성공{% elif rec.outcome_status == 'LOSS' %}부진{% else %}채점 대기{% endif %}
+            </span>
+            <span class="px-2 py-0.5 rounded-md text-[10px] font-semibold bg-slate-100 text-toss-sub">{{ rec.strategy_version }}</span>
+            {% if rec.is_sample %}
+            <span class="px-2 py-0.5 rounded-md text-[10px] font-bold bg-amber-50 text-amber-700">샘플</span>
+            {% endif %}
+          </div>
+          <div class="text-xs text-toss-sub">
+            {{ rec.recommended_at }} · 추천가 ${{ rec.price_at_rec | num(2) }} · 버핏 {{ rec.buffett_score }}점 · {{ rec.regime_code }}
+          </div>
+          {% if rec.reason %}
+          <div class="text-[11px] text-toss-muted">{{ rec.reason }}</div>
+          {% endif %}
+        </div>
+
+        <div class="flex flex-wrap items-center gap-2 text-xs shrink-0">
+          {% for h_key, h_label in [('1w', '1주'), ('1m', '1개월'), ('3m', '3개월')] %}
+            {% set r_val = rec['return_' ~ h_key ~ '_pct'] %}
+            {% set a_val = rec['alpha_' ~ h_key ~ '_pct'] %}
+            <div class="rounded-xl bg-slate-50 border border-slate-100 px-3 py-1.5 text-center min-w-[78px]">
+              <div class="text-[10px] text-toss-muted">{{ h_label }}</div>
+              {% if r_val is not none %}
+                <div class="font-bold {% if r_val >= 0 %}text-toss-blue{% else %}text-toss-danger{% endif %}">
+                  {% if r_val >= 0 %}+{% endif %}{{ r_val }}%
+                </div>
+                {% if a_val is not none %}
+                <div class="text-[10px] text-toss-muted">α {% if a_val >= 0 %}+{% endif %}{{ a_val }}%p</div>
+                {% endif %}
+              {% else %}
+                <div class="text-toss-muted">-</div>
+              {% endif %}
+            </div>
+          {% endfor %}
+        </div>
+      </div>
+      {% endfor %}
+    </div>
+    {% else %}
+    <div class="py-12 text-center space-y-2 text-xs text-toss-sub">
+      <p>아직 기록된 추천 스냅샷이 없습니다. 종목 발굴을 실행하거나 샘플 성적표를 불러와 보세요.</p>
+    </div>
+    {% endif %}
+  </section>
+
+  <!-- 카드 4: 실제 매매일지 -->
+  <section class="toss-card overflow-hidden">
+    <div class="p-5 sm:p-6 border-b border-slate-100 flex items-center justify-between gap-3">
+      <div>
+        <h2 class="text-base font-bold text-toss-ink">실제 매매일지</h2>
+        <p class="text-xs text-toss-sub mt-0.5">직접 매수·매도한 내역과 내 판단 근거를 짧게 기록해 복기합니다.</p>
+      </div>
+      <button
+        type="button"
+        onclick="openTradeModal()"
+        class="px-3.5 py-2 rounded-xl bg-toss-ink hover:bg-slate-800 text-white text-xs font-semibold transition cursor-pointer shrink-0"
+      >
+        + 매매 기록
+      </button>
+    </div>
+
+    {% if evo.trade_logs %}
+    <div class="divide-y divide-slate-100">
+      {% for t in evo.trade_logs %}
+      <div class="p-4 sm:px-6 flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-xs">
+        <div class="space-y-0.5">
+          <div class="flex items-center gap-2">
+            <span class="px-2 py-0.5 rounded-full font-bold text-[11px] {% if t.action == 'BUY' %}bg-toss-blueSoft text-toss-blue{% else %}bg-toss-dangerSoft text-toss-danger{% endif %}">
+              {% if t.action == 'BUY' %}매수{% else %}매도{% endif %}
+            </span>
+            <span class="font-bold text-sm text-toss-ink">{{ t.name }}</span>
+            <span class="text-toss-muted">{{ t.ticker }}</span>
+            <span class="text-toss-muted">· {{ t.trade_date }} · {{ t.account_name }}</span>
+          </div>
+          {% if t.memo %}
+          <div class="text-toss-sub">{{ t.memo }}</div>
+          {% endif %}
+        </div>
+        <div class="flex items-center gap-4 shrink-0">
+          <div class="text-right">
+            <div class="font-bold text-toss-ink">
+              {{ t.quantity | num(4) }}주 × {% if t.currency == 'USD' %}${% endif %}{{ t.price | num(2) }}{% if t.currency == 'KRW' %}원{% endif %}
+            </div>
+          </div>
+          <button
+            type="button"
+            onclick="deleteTrade({{ t.id }})"
+            class="px-2.5 py-1 rounded-lg bg-red-50 hover:bg-red-100 text-toss-danger font-semibold cursor-pointer"
+          >
+            삭제
+          </button>
+        </div>
+      </div>
+      {% endfor %}
+    </div>
+    {% else %}
+    <div class="py-10 text-center text-xs text-toss-muted">
+      기록된 매매일지가 없습니다. 우측 상단 <strong>[+ 매매 기록]</strong> 버튼으로 첫 기록을 남겨보세요.
+    </div>
+    {% endif %}
+  </section>
+</div>
+
+<!-- 매매일지 추가 모달 -->
+<div id="trade-modal" class="fixed inset-0 z-40 hidden items-center justify-center bg-slate-900/40 backdrop-blur-[1px] p-4">
+  <div class="bg-white rounded-3xl border border-slate-200 shadow-xl max-w-md w-full p-6 space-y-4">
+    <div class="flex items-center justify-between">
+      <h3 class="text-base font-extrabold text-toss-ink">매매일지 기록</h3>
+      <button type="button" onclick="closeTradeModal()" class="w-8 h-8 rounded-full hover:bg-slate-100 text-toss-sub flex items-center justify-center cursor-pointer">✕</button>
+    </div>
+
+    <form id="trade-form" onsubmit="submitTradeForm(event)" class="space-y-3.5 text-xs">
+      <div class="grid grid-cols-2 gap-3">
+        <div>
+          <label class="block font-semibold text-toss-sub mb-1">매매 구분</label>
+          <select id="tr-action" class="w-full rounded-xl border border-slate-200 px-3 py-2 text-sm font-semibold">
+            <option value="BUY">매수 (BUY)</option>
+            <option value="SELL">매도 (SELL)</option>
+          </select>
+        </div>
+        <div>
+          <label class="block font-semibold text-toss-sub mb-1">매매일</label>
+          <input type="date" id="tr-date" class="w-full rounded-xl border border-slate-200 px-3 py-2 text-sm" />
+        </div>
+      </div>
+
+      <div class="grid grid-cols-2 gap-3">
+        <div>
+          <label class="block font-semibold text-toss-sub mb-1">티커</label>
+          <input type="text" id="tr-ticker" required placeholder="예: MSFT" class="w-full rounded-xl border border-slate-200 px-3 py-2 text-sm uppercase" />
+        </div>
+        <div>
+          <label class="block font-semibold text-toss-sub mb-1">종목명 (선택)</label>
+          <input type="text" id="tr-name" placeholder="예: 마이크로소프트" class="w-full rounded-xl border border-slate-200 px-3 py-2 text-sm" />
+        </div>
+      </div>
+
+      <div class="grid grid-cols-3 gap-3">
+        <div>
+          <label class="block font-semibold text-toss-sub mb-1">수량</label>
+          <input type="number" step="any" min="0" required id="tr-qty" placeholder="1" class="w-full rounded-xl border border-slate-200 px-3 py-2 text-sm" />
+        </div>
+        <div>
+          <label class="block font-semibold text-toss-sub mb-1">체결가</label>
+          <input type="number" step="any" min="0" required id="tr-price" placeholder="400" class="w-full rounded-xl border border-slate-200 px-3 py-2 text-sm" />
+        </div>
+        <div>
+          <label class="block font-semibold text-toss-sub mb-1">통화</label>
+          <select id="tr-currency" class="w-full rounded-xl border border-slate-200 px-3 py-2 text-sm">
+            <option value="USD">USD</option>
+            <option value="KRW">KRW</option>
+          </select>
+        </div>
+      </div>
+
+      <div>
+        <label class="block font-semibold text-toss-sub mb-1">계좌 구분</label>
+        <input type="text" id="tr-account" value="토스증권" class="w-full rounded-xl border border-slate-200 px-3 py-2 text-sm" />
+      </div>
+
+      <div>
+        <label class="block font-semibold text-toss-sub mb-1">내 매매 근거 메모</label>
+        <input type="text" id="tr-memo" placeholder="예: 조정 구간 분할 1차 진입" class="w-full rounded-xl border border-slate-200 px-3 py-2 text-sm" />
+      </div>
+
+      <div class="flex justify-end gap-2 pt-2">
+        <button type="button" onclick="closeTradeModal()" class="px-4 py-2 rounded-xl bg-slate-100 text-toss-sub font-semibold cursor-pointer">취소</button>
+        <button type="submit" class="px-4 py-2 rounded-xl bg-toss-blue text-white font-semibold cursor-pointer">저장</button>
+      </div>
+    </form>
+  </div>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script>
+  async function runScoreUpdate() {
+    const btn = document.getElementById('btn-score-recs');
+    const prev = btn.textContent;
+    btn.disabled = true;
+    btn.textContent = '총수익률 채점 중...';
+    try {
+      const res = await fetch('/api/evolution/score', { method: 'POST' });
+      const data = await res.json();
+      showToast(data.message || '채점 완료', res.ok);
+      if (res.ok) window.location.reload();
+    } catch (e) {
+      showToast('채점 중 오류가 발생했습니다.', false);
+    } finally {
+      btn.disabled = false;
+      btn.textContent = prev;
+    }
+  }
+
+  async function runAiSelfDiagnosis() {
+    const btn = document.getElementById('btn-run-diag');
+    const prev = btn.textContent;
+    btn.disabled = true;
+    btn.textContent = 'AI 자가진단 생성 중...';
+    try {
+      const res = await fetch('/api/evolution/diagnose', { method: 'POST' });
+      const data = await res.json();
+      showToast(data.message || '자가진단 완료', res.ok);
+      if (res.ok) window.location.reload();
+    } catch (e) {
+      showToast('자가진단 중 오류가 발생했습니다.', false);
+    } finally {
+      btn.disabled = false;
+      btn.textContent = prev;
+    }
+  }
+
+  async function seedSampleScores() {
+    try {
+      const res = await fetch('/api/evolution/samples/seed', { method: 'POST' });
+      const data = await res.json();
+      showToast(data.message || '샘플 불러오기 완료', res.ok);
+      if (res.ok) window.location.reload();
+    } catch (e) {
+      showToast('샘플 생성 중 오류가 발생했습니다.', false);
+    }
+  }
+
+  async function clearSampleScores() {
+    if (!confirm('테스트용 샘플 성적표를 모두 삭제할까요? (실제 추천 기록은 유지됩니다)')) return;
+    try {
+      const res = await fetch('/api/evolution/samples', { method: 'DELETE' });
+      const data = await res.json();
+      showToast(data.message || '샘플 삭제 완료', res.ok);
+      if (res.ok) window.location.reload();
+    } catch (e) {
+      showToast('샘플 삭제 중 오류가 발생했습니다.', false);
+    }
+  }
+
+  async function activateStrategy(version, actionWord) {
+    if (!confirm(`전략 ${version} 으로 ${actionWord}할까요? 다음 종목 발굴과 정기 브리핑부터 즉시 반영됩니다.`)) return;
+    try {
+      const res = await fetch(`/api/evolution/strategy/${encodeURIComponent(version)}/activate`, { method: 'POST' });
+      const data = await res.json();
+      showToast(data.message || '전략 변경 완료', res.ok);
+      if (res.ok) window.location.reload();
+    } catch (e) {
+      showToast('전략 변경 중 오류가 발생했습니다.', false);
+    }
+  }
+
+  function openTradeModal() {
+    document.getElementById('tr-date').value = new Date().toISOString().slice(0, 10);
+    const modal = document.getElementById('trade-modal');
+    modal.classList.remove('hidden');
+    modal.classList.add('flex');
+  }
+
+  function closeTradeModal() {
+    const modal = document.getElementById('trade-modal');
+    modal.classList.add('hidden');
+    modal.classList.remove('flex');
+  }
+
+  async function submitTradeForm(event) {
+    event.preventDefault();
+    const payload = {
+      action: document.getElementById('tr-action').value,
+      trade_date: document.getElementById('tr-date').value,
+      ticker: document.getElementById('tr-ticker').value.trim().toUpperCase(),
+      name: document.getElementById('tr-name').value.trim(),
+      quantity: Number(document.getElementById('tr-qty').value || 0),
+      price: Number(document.getElementById('tr-price').value || 0),
+      currency: document.getElementById('tr-currency').value,
+      account_name: document.getElementById('tr-account').value.trim(),
+      memo: document.getElementById('tr-memo').value.trim(),
+    };
+    try {
+      const res = await fetch('/api/trades', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(payload),
+      });
+      if (res.ok) {
+        window.location.reload();
+      } else {
+        const d = await res.json();
+        showToast(d.detail || '입력값을 확인해 주세요.', false);
+      }
+    } catch (e) {
+      showToast('저장 중 오류가 발생했습니다.', false);
+    }
+  }
+
+  async function deleteTrade(id) {
+    if (!confirm('이 매매 기록을 삭제할까요?')) return;
+    try {
+      const res = await fetch(`/api/trades/${id}`, { method: 'DELETE' });
+      if (res.ok) window.location.reload();
+    } catch (e) {
+      showToast('삭제 중 오류가 발생했습니다.', false);
+    }
+  }
+</script>
+{% endblock %}

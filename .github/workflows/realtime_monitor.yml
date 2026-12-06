@@ -1,0 +1,49 @@
+name: Realtime Intraday Monitor (#긴급-타이밍)
+
+on:
+  schedule:
+    # 미국 정규장 시간대(서머타임/겨울시간 모두 커버): 평일 UTC 13:00~21:40 20분 간격
+    # 스크립트 시작 직후 실제 NYSE 개장 시각(서머타임 자동 반영)을 체크해 장외면 즉시 종료
+    - cron: '*/20 13-21 * * 1-5'
+  workflow_dispatch:
+    inputs:
+      force:
+        description: '장외/휴장 시간에도 수동 1회 점검 후 발송'
+        required: false
+        default: true
+        type: boolean
+
+concurrency:
+  group: realtime-monitor
+  cancel-in-progress: false
+
+jobs:
+  realtime-monitor:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python 3.12 with pip cache
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+          cache: 'pip'
+          cache-dependency-path: 'requirements.txt'
+
+      - name: Install dependencies
+        run: python -m pip install -r requirements.txt
+
+      - name: Run 2-stage hybrid intraday monitor
+        env:
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+          DISCORD_WEBHOOK_DAILY: ${{ secrets.DISCORD_WEBHOOK_DAILY }}
+          DISCORD_WEBHOOK_URGENT: ${{ secrets.DISCORD_WEBHOOK_URGENT }}
+          DATABASE_URL: ${{ secrets.DATABASE_URL }}
+        run: |
+          if [ "${{ github.event_name }}" = "workflow_dispatch" ] && [ "${{ inputs.force }}" = "true" ]; then
+            python jobs/realtime_monitor.py --force
+          else
+            python jobs/realtime_monitor.py
+          fi

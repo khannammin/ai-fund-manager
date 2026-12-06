@@ -1,0 +1,443 @@
+{% extends "base.html" %}
+
+{% block content %}
+<div class="space-y-6">
+  <!-- 상단 타이틀 + 스캔/브리핑 버튼 -->
+  <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+    <div>
+      <h1 class="text-xl sm:text-2xl font-extrabold text-toss-ink tracking-tight">종목 발굴</h1>
+      <p class="text-xs sm:text-sm text-toss-sub mt-1">
+        원천 차단 · 배당 함정 필터 · 버핏 우량 점수 · AI 가치함정 검증까지 통과한 우량주만 추려 보여줍니다.
+      </p>
+    </div>
+    <div class="flex flex-wrap items-center gap-2 shrink-0">
+      <button
+        type="button"
+        id="btn-run-screener"
+        onclick="runScreenerScan()"
+        class="px-4 py-2.5 rounded-xl bg-toss-blue hover:bg-toss-blueDark text-white text-xs sm:text-sm font-semibold transition cursor-pointer disabled:opacity-50"
+      >
+        종목 발굴 스캔 실행
+      </button>
+      <button
+        type="button"
+        id="btn-send-briefing"
+        onclick="sendBriefingNow()"
+        class="px-3.5 py-2.5 rounded-xl bg-white hover:bg-blue-50 text-toss-blue border border-blue-200 text-xs sm:text-sm font-semibold transition cursor-pointer disabled:opacity-50"
+      >
+        #정기-브리핑 지금 발송
+      </button>
+    </div>
+  </div>
+
+  <!-- 시장 국면 + 거시 지표 요약 카드 -->
+  <section class="toss-card p-5 sm:p-6">
+    {% if latest_run %}
+      {% set regime = latest_run.regime %}
+      {% set macro = regime.macro or {} %}
+      {% set res = latest_run.results %}
+      <div class="flex flex-col md:flex-row md:items-center justify-between gap-4">
+        <div class="space-y-1.5">
+          <div class="flex flex-wrap items-center gap-2">
+            <span class="px-2.5 py-0.5 rounded-full text-xs font-bold
+              {% if regime.code == 'FEAR' %}bg-toss-dangerSoft text-toss-danger
+              {% elif regime.code == 'OVERHEATED' %}bg-amber-50 text-amber-700
+              {% else %}bg-toss-blueSoft text-toss-blue{% endif %}">
+              시장 국면: {{ regime.label }}
+            </span>
+            <span class="px-2 py-0.5 rounded-md text-[11px] font-semibold {% if res.is_ai_generated %}bg-toss-blueSoft text-toss-blue{% else %}bg-slate-100 text-toss-sub{% endif %}">
+              {% if res.is_ai_generated %}✨{% else %}⚙️{% endif %} {{ res.source_label }}
+            </span>
+            <span class="text-[11px] text-toss-muted">최근 스캔 {{ latest_run.created_at | replace('T', ' ') }}</span>
+          </div>
+          <p class="text-xs sm:text-sm text-toss-ink font-medium">{{ regime.summary }}</p>
+          <div class="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-toss-sub">
+            <span>VIX <strong class="text-toss-ink">{{ macro.vix if macro.vix is not none else '-' }}</strong></span>
+            <span>· S&amp;P500 200일선 <strong class="text-toss-ink">{% if macro.sp500_vs_ma200_pct is not none %}{% if macro.sp500_vs_ma200_pct >= 0 %}+{% endif %}{{ macro.sp500_vs_ma200_pct }}%{% else %}-{% endif %}</strong></span>
+            <span>· 미10년물 국채 <strong class="text-toss-ink">{% if macro.us10y_yield is not none %}{{ macro.us10y_yield }}%{% else %}-{% endif %}</strong></span>
+            <span>· 탐색 {{ res.scanned_stock_count }}개 기업 + {{ res.scanned_etf_count }}개 ETF</span>
+          </div>
+        </div>
+
+        <div class="flex items-center gap-2.5 text-xs shrink-0">
+          <div class="rounded-xl bg-slate-50 border border-slate-100 px-3.5 py-2 text-center">
+            <div class="text-[10px] text-toss-muted">코어 ETF 목표</div>
+            <div class="font-extrabold text-toss-ink mt-0.5">{{ regime.target_allocations.core_etf | int }}%</div>
+          </div>
+          <div class="rounded-xl bg-slate-50 border border-slate-100 px-3.5 py-2 text-center">
+            <div class="text-[10px] text-toss-muted">가치주 목표</div>
+            <div class="font-extrabold text-toss-blue mt-0.5">{{ regime.target_allocations.value_stock | int }}%</div>
+          </div>
+          <div class="rounded-xl bg-slate-50 border border-slate-100 px-3.5 py-2 text-center">
+            <div class="text-[10px] text-toss-muted">안전자산 목표</div>
+            <div class="font-extrabold text-toss-green mt-0.5">{{ regime.target_allocations.safe_asset | int }}%</div>
+          </div>
+        </div>
+      </div>
+    {% else %}
+      <div class="py-6 text-center space-y-2">
+        <div class="text-sm font-bold text-toss-ink">아직 종목 발굴 스캔 기록이 없습니다.</div>
+        <p class="text-xs text-toss-sub">
+          우측 상단 <strong>[종목 발굴 스캔 실행]</strong>을 누르면 S&amp;P500 대표 우량주 60종과 핵심/방어 ETF 10종을 3단계로 분석합니다.
+        </p>
+        <p class="text-[11px] text-toss-muted">{{ market_status.reason }}</p>
+      </div>
+    {% endif %}
+  </section>
+
+  {% if latest_run %}
+    {% set res = latest_run.results %}
+    <!-- 3단계 통과 추천 우량주 카드 -->
+    <section class="space-y-3">
+      <div class="flex items-center justify-between">
+        <h2 class="text-base font-bold text-toss-ink">
+          3단계 통과 추천 우량주
+          <span class="ml-1.5 text-xs font-semibold px-2 py-0.5 rounded-full bg-toss-blueSoft text-toss-blue">
+            {{ res.candidates | length }}종목
+          </span>
+        </h2>
+        <span class="text-xs text-toss-muted">카드를 클릭하면 상세 재무·뉴스 해설이 열립니다</span>
+      </div>
+
+      {% if res.candidates %}
+      <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
+        {% for item in res.candidates %}
+        <article
+          onclick="openStockDetail({{ loop.index0 }})"
+          class="toss-card p-5 hover:border-toss-blue/50 hover:shadow-md transition cursor-pointer flex flex-col justify-between gap-4"
+        >
+          <div class="space-y-2.5">
+            <div class="flex items-start justify-between gap-2">
+              <div class="min-w-0">
+                <div class="flex flex-wrap items-center gap-1.5">
+                  <h3 class="font-extrabold text-base text-toss-ink truncate">{{ item.name }}</h3>
+                  <span class="text-xs font-semibold text-toss-muted">{{ item.ticker }}</span>
+                </div>
+                <div class="text-[11px] text-toss-muted mt-0.5">
+                  {{ item.sector or '미국 우량주' }} · 현재가 ${{ item.current_price | num(2) }}
+                </div>
+              </div>
+
+              <div class="flex items-center gap-1.5 shrink-0">
+                <span class="px-2.5 py-1 rounded-xl bg-toss-blueSoft text-toss-blue text-xs font-extrabold">
+                  버핏 {{ item.buffett_score }}점
+                </span>
+                <span class="px-2.5 py-1 rounded-xl text-xs font-bold
+                  {% if item.discount_pct >= 8 %}bg-toss-greenSoft text-emerald-700
+                  {% else %}bg-slate-100 text-toss-sub{% endif %}">
+                  할인 {% if item.discount_pct >= 0 %}+{% endif %}{{ item.discount_pct }}%
+                </span>
+              </div>
+            </div>
+
+            <!-- 계좌 절세 배치 + D-7 배당락일 + 배당 주의 뱃지 -->
+            <div class="flex flex-wrap items-center gap-1.5">
+              <span class="px-2.5 py-0.5 rounded-full text-[11px] font-bold
+                {% if item.account_recommendation.tone == 'emerald' %}bg-toss-greenSoft text-emerald-700
+                {% else %}bg-blue-50 text-toss-blue{% endif %}">
+                🏦 {{ item.account_recommendation.badge }}
+              </span>
+              {% if item.ex_dividend_alert %}
+              <span class="px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-amber-50 text-amber-700">
+                🔔 {{ item.ex_dividend_alert.badge }} ({{ item.ex_dividend_alert.ex_dividend_date }})
+              </span>
+              {% endif %}
+              {% if item.dividend_trap_caution %}
+              <span class="px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-toss-dangerSoft text-toss-danger">
+                배당성향 주의
+              </span>
+              {% endif %}
+              {% if item.dividend_trap_status == 'NO_DIVIDEND' %}
+              <span class="px-2.5 py-0.5 rounded-full text-[11px] font-semibold bg-slate-100 text-toss-sub">
+                무배당 우량주
+              </span>
+              {% endif %}
+            </div>
+
+            <p class="text-[13px] text-toss-ink leading-relaxed line-clamp-2">
+              {{ item.ai_check.one_line_summary }}
+            </p>
+          </div>
+
+          <div class="pt-3 border-t border-slate-100 flex items-center justify-between text-xs">
+            <span class="text-toss-sub">
+              예수금 기준 추천액
+              <strong class="text-toss-ink ml-1">
+                {% if item.recommended_buy_krw > 0 %}{{ item.recommended_buy_krw | krw }}{% else %}예수금 등록 필요{% endif %}
+              </strong>
+            </span>
+            <span class="font-semibold text-toss-blue">상세 해설 보기 →</span>
+          </div>
+        </article>
+        {% endfor %}
+      </div>
+      {% else %}
+      <div class="toss-card p-8 text-center text-sm text-toss-sub">
+        현재 조건에서 3단계를 모두 통과한 저평가 개별주 후보가 없습니다. 아래 코어·방어 ETF를 참고해 주세요.
+      </div>
+      {% endif %}
+    </section>
+
+    <!-- 코어 / 고배당 / 방어 ETF 계좌별 절세 배치 추천 -->
+    {% if res.etf_picks %}
+    <section class="toss-card p-5 sm:p-6 space-y-4">
+      <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+        <div>
+          <h2 class="text-base font-bold text-toss-ink">코어 · 고배당 · 방어 ETF 절세 배치 가이드</h2>
+          <p class="text-xs text-toss-sub mt-0.5">고배당·지수 ETF는 ISA 계좌 우선, 달러 방어 ETF는 토스증권 배치를 권장합니다.</p>
+        </div>
+        <span class="text-[11px] text-toss-muted">레버리지·인버스 ETF 원천 차단 적용됨</span>
+      </div>
+
+      <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
+        {% for etf in res.etf_picks %}
+        <div class="rounded-2xl bg-slate-50 border border-slate-100 p-4 space-y-2">
+          <div class="flex items-start justify-between gap-2">
+            <div>
+              <div class="font-bold text-sm text-toss-ink">{{ etf.name }}</div>
+              <div class="text-[11px] text-toss-muted">{{ etf.ticker }} · {% if etf.currency == 'KRW' %}{{ etf.current_price | krw }}{% else %}${{ etf.current_price | num(2) }}{% endif %}</div>
+            </div>
+            {% if etf.dividend_yield_pct > 0 %}
+            <span class="px-2 py-0.5 rounded-lg bg-white border border-slate-200 text-[11px] font-bold text-toss-ink shrink-0">
+              배당 {{ etf.dividend_yield_pct }}%
+            </span>
+            {% endif %}
+          </div>
+          <div class="flex flex-wrap items-center gap-1.5">
+            <span class="px-2 py-0.5 rounded-full text-[11px] font-bold
+              {% if etf.account_recommendation.tone == 'emerald' %}bg-toss-greenSoft text-emerald-700
+              {% else %}bg-slate-200/80 text-toss-sub{% endif %}">
+              🏦 {{ etf.account_recommendation.badge }}
+            </span>
+            {% if etf.ex_dividend_alert %}
+            <span class="px-2 py-0.5 rounded-full text-[11px] font-bold bg-amber-50 text-amber-700">
+              🔔 {{ etf.ex_dividend_alert.badge }}
+            </span>
+            {% endif %}
+          </div>
+          <p class="text-[11px] text-toss-sub leading-relaxed">{{ etf.account_recommendation.reason }}</p>
+        </div>
+        {% endfor %}
+      </div>
+    </section>
+    {% endif %}
+
+    <!-- 제외 사유 투명 공개 (접이식) -->
+    {% if res.excluded %}
+    <details class="toss-card p-5">
+      <summary class="cursor-pointer text-xs font-bold text-toss-sub flex items-center justify-between">
+        <span>원천 차단 · 배당 함정 · AI 가치함정 제외 목록 보기 ({{ res.excluded | length }}건)</span>
+        <span class="text-toss-muted font-normal">클릭하여 펼치기</span>
+      </summary>
+      <div class="mt-4 divide-y divide-slate-100 text-xs">
+        {% for ex in res.excluded %}
+        <div class="py-2.5 flex flex-col sm:flex-row sm:items-center justify-between gap-1">
+          <span class="font-semibold text-toss-ink">{{ ex.name }} <span class="text-toss-muted">({{ ex.ticker }})</span></span>
+          <span class="text-toss-danger">{{ ex.stage }} · {{ ex.reason }}</span>
+        </div>
+        {% endfor %}
+      </div>
+    </details>
+    {% endif %}
+  {% endif %}
+</div>
+
+<!-- 종목 상세 해설 모달 -->
+<div id="stock-detail-modal" class="fixed inset-0 z-40 hidden items-center justify-center bg-slate-900/45 backdrop-blur-[2px] p-3 sm:p-5">
+  <div class="bg-white rounded-3xl border border-slate-200 shadow-2xl max-w-2xl w-full max-h-[90vh] flex flex-col overflow-hidden">
+    <div class="px-6 py-5 border-b border-slate-100 flex items-start justify-between gap-3 shrink-0">
+      <div class="space-y-1">
+        <div class="flex flex-wrap items-center gap-2">
+          <h3 id="sd-name" class="text-lg font-extrabold text-toss-ink"></h3>
+          <span id="sd-ticker" class="text-xs font-semibold text-toss-muted"></span>
+          <span id="sd-source-badge" class="px-2 py-0.5 rounded-md text-[11px] font-semibold"></span>
+        </div>
+        <p id="sd-sub" class="text-xs text-toss-sub"></p>
+      </div>
+      <button type="button" onclick="closeStockDetail()" class="w-8 h-8 rounded-full hover:bg-slate-100 text-toss-sub flex items-center justify-center cursor-pointer shrink-0">✕</button>
+    </div>
+
+    <div class="p-6 overflow-y-auto space-y-5 flex-1">
+      <!-- 핵심 4지표 -->
+      <div id="sd-kpis" class="grid grid-cols-2 sm:grid-cols-4 gap-3"></div>
+
+      <!-- 계좌 배치 + 배당락일 + 배당 함정 점검 -->
+      <div id="sd-account-box" class="rounded-2xl bg-slate-50 border border-slate-100 p-4 space-y-2 text-xs"></div>
+
+      <!-- 초보자 3줄 해설 -->
+      <div class="space-y-2.5">
+        <div class="flex items-center justify-between">
+          <h4 class="text-sm font-extrabold text-toss-ink">AI 가치함정 검증 & 초보자 3줄 해설</h4>
+          <span id="sd-verdict" class="px-2.5 py-0.5 rounded-full text-[11px] font-bold"></span>
+        </div>
+        <div id="sd-three-lines" class="space-y-2.5"></div>
+      </div>
+
+      <!-- 최근 뉴스 -->
+      <div id="sd-news-wrap" class="space-y-2">
+        <h4 class="text-xs font-bold text-toss-sub">참고한 최근 뉴스</h4>
+        <div id="sd-news" class="space-y-1.5 text-xs"></div>
+      </div>
+    </div>
+
+    <div class="px-6 py-4 border-t border-slate-100 bg-slate-50/70 flex items-center justify-between shrink-0">
+      <span class="text-[11px] text-toss-muted">자동 주문 없음 · 예수금 범위 내 분할 매수 참고용</span>
+      <button type="button" onclick="closeStockDetail()" class="px-4 py-2 rounded-xl bg-toss-ink text-white text-xs font-semibold cursor-pointer">닫기</button>
+    </div>
+  </div>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script>
+  const CANDIDATES = {{ (latest_run.results.candidates if latest_run else []) | tojson }};
+
+  function escapeHtml(str) {
+    return String(str || '')
+      .replace(/&/g, '&amp;')
+      .replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;');
+  }
+
+  function fmtVal(v, suffix = '') {
+    if (v === null || v === undefined) return '-';
+    return `${v}${suffix}`;
+  }
+
+  async function runScreenerScan() {
+    const btn = document.getElementById('btn-run-screener');
+    const prev = btn.textContent;
+    btn.disabled = true;
+    btn.textContent = '60개 우량주 · 10개 ETF 스캔 중...';
+    try {
+      const res = await fetch('/api/screener/run', { method: 'POST' });
+      const data = await res.json();
+      if (!res.ok) {
+        showToast(data.detail || '종목 발굴 스캔 중 오류가 발생했습니다.', false);
+        return;
+      }
+      showToast('3단계 워렌 버핏 종목 발굴 스캔을 완료했습니다!', true);
+      window.location.reload();
+    } catch (err) {
+      showToast('서버와 통신 중 오류가 발생했습니다.', false);
+    } finally {
+      btn.disabled = false;
+      btn.textContent = prev;
+    }
+  }
+
+  async function sendBriefingNow() {
+    const btn = document.getElementById('btn-send-briefing');
+    const prev = btn.textContent;
+    btn.disabled = true;
+    btn.textContent = '실제 브리핑 생성 · 발송 중...';
+    try {
+      const res = await fetch('/api/briefing/send', { method: 'POST' });
+      const data = await res.json();
+      showToast(data.message || '처리가 완료되었습니다.', res.ok && data.ok);
+    } catch (err) {
+      showToast('브리핑 발송 중 오류가 발생했습니다.', false);
+    } finally {
+      btn.disabled = false;
+      btn.textContent = prev;
+    }
+  }
+
+  function openStockDetail(index) {
+    const item = CANDIDATES[index];
+    if (!item) return;
+    const ai = item.ai_check || {};
+    const isAi = Boolean(ai.is_ai_generated);
+
+    document.getElementById('sd-name').textContent = item.name;
+    document.getElementById('sd-ticker').textContent = item.ticker;
+
+    const srcBadge = document.getElementById('sd-source-badge');
+    srcBadge.textContent = `${isAi ? '✨' : '⚙️'} ${ai.source_label || (isAi ? 'Gemini AI 분석' : '규칙 기반 분석 (폴백)')}`;
+    srcBadge.className = `px-2 py-0.5 rounded-md text-[11px] font-semibold ${
+      isAi ? 'bg-toss-blueSoft text-toss-blue' : 'bg-slate-100 text-toss-sub'
+    }`;
+
+    document.getElementById('sd-sub').textContent =
+      `${item.sector || '미국 우량주'} · 현재가 $${Number(item.current_price || 0).toLocaleString()} · 적정 분할 매수 구간 $${item.buy_zone_low} ~ $${item.buy_zone_high}`;
+
+    document.getElementById('sd-kpis').innerHTML = `
+      <div class="rounded-xl bg-slate-50 p-3">
+        <div class="text-[11px] text-toss-sub">버핏 점수</div>
+        <div class="mt-1 text-base font-extrabold text-toss-blue">${item.buffett_score} / 100</div>
+      </div>
+      <div class="rounded-xl bg-slate-50 p-3">
+        <div class="text-[11px] text-toss-sub">추정 할인율</div>
+        <div class="mt-1 text-base font-extrabold text-toss-ink">${item.discount_pct >= 0 ? '+' : ''}${item.discount_pct}%</div>
+      </div>
+      <div class="rounded-xl bg-slate-50 p-3">
+        <div class="text-[11px] text-toss-sub">ROE / 부채비율</div>
+        <div class="mt-1 text-sm font-bold text-toss-ink">${fmtVal(item.roe_pct, '%')} / ${fmtVal(item.debt_to_equity_pct, '%')}</div>
+      </div>
+      <div class="rounded-xl bg-slate-50 p-3">
+        <div class="text-[11px] text-toss-sub">PER (적정 ${item.sector_fair_pe})</div>
+        <div class="mt-1 text-sm font-bold text-toss-ink">${fmtVal(item.effective_pe, '배')}</div>
+      </div>
+    `;
+
+    const acct = item.account_recommendation || {};
+    const exDiv = item.ex_dividend_alert;
+    const recBuy = Number(item.recommended_buy_krw || 0);
+    document.getElementById('sd-account-box').innerHTML = `
+      <div class="flex flex-wrap items-center justify-between gap-2">
+        <span class="font-bold text-toss-ink">🏦 계좌별 절세 배치: <span class="text-toss-blue">${escapeHtml(acct.badge || '토스증권 추천')}</span></span>
+        <span class="font-bold text-toss-ink">예수금 기준 추천액: ${recBuy > 0 ? `${recBuy.toLocaleString()}원` : '예수금 등록 필요'}</span>
+      </div>
+      <div class="text-toss-sub">${escapeHtml(acct.reason || '')}</div>
+      <div class="text-toss-sub">• 배당 건전성: ${escapeHtml(item.dividend_trap_note || '확인됨')} (배당률 ${fmtVal(item.dividend_yield_pct, '%')})</div>
+      ${exDiv ? `<div class="font-semibold text-amber-700">🔔 ${escapeHtml(exDiv.message)}</div>` : ''}
+    `;
+
+    const verdictEl = document.getElementById('sd-verdict');
+    verdictEl.textContent = ai.verdict_label || '검증 완료';
+    verdictEl.className = `px-2.5 py-0.5 rounded-full text-[11px] font-bold ${
+      ai.verdict === 'OPPORTUNITY' ? 'bg-toss-greenSoft text-emerald-700' : 'bg-slate-100 text-toss-sub'
+    }`;
+
+    document.getElementById('sd-three-lines').innerHTML = `
+      <div class="rounded-2xl bg-toss-blueSoft/60 border border-blue-100 p-3.5 text-xs space-y-1">
+        <div class="font-bold text-toss-blue">1. 왜 우량한가</div>
+        <div class="text-toss-ink leading-relaxed">${escapeHtml(ai.why_quality || '')}</div>
+      </div>
+      <div class="rounded-2xl bg-toss-greenSoft/60 border border-emerald-100 p-3.5 text-xs space-y-1">
+        <div class="font-bold text-emerald-800">2. 지금 왜 싼가</div>
+        <div class="text-toss-ink leading-relaxed">${escapeHtml(ai.why_cheap || '')}</div>
+      </div>
+      <div class="rounded-2xl bg-amber-50/70 border border-amber-100 p-3.5 text-xs space-y-1">
+        <div class="font-bold text-amber-900">3. 주의할 점</div>
+        <div class="text-toss-ink leading-relaxed">${escapeHtml(ai.caution || '')}</div>
+      </div>
+    `;
+
+    const newsList = item.recent_news || [];
+    const newsWrap = document.getElementById('sd-news-wrap');
+    if (newsList.length > 0) {
+      newsWrap.classList.remove('hidden');
+      document.getElementById('sd-news').innerHTML = newsList.map(n => `
+        <div class="rounded-xl bg-slate-50 px-3 py-2 border border-slate-100">
+          <div class="font-semibold text-toss-ink">${escapeHtml(n.title)}</div>
+          <div class="text-[11px] text-toss-muted mt-0.5">${escapeHtml(n.publisher || '')} ${escapeHtml(n.published_at || '')}</div>
+        </div>
+      `).join('');
+    } else {
+      newsWrap.classList.add('hidden');
+    }
+
+    const modal = document.getElementById('stock-detail-modal');
+    modal.classList.remove('hidden');
+    modal.classList.add('flex');
+  }
+
+  function closeStockDetail() {
+    const modal = document.getElementById('stock-detail-modal');
+    modal.classList.add('hidden');
+    modal.classList.remove('flex');
+  }
+</script>
+{% endblock %}

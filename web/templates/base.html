@@ -1,0 +1,127 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>{{ page_title }} · 나만의 AI 펀드매니저</title>
+  <link rel="preconnect" href="https://cdn.jsdelivr.net" />
+  <link
+    rel="stylesheet"
+    as="style"
+    crossorigin
+    href="https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/variable/pretendardvariable-dynamic-subset.min.css"
+  />
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script>
+    tailwind.config = {
+      theme: {
+        extend: {
+          fontFamily: {
+            sans: ['"Pretendard Variable"', 'Pretendard', '-apple-system', 'BlinkMacSystemFont', 'system-ui', 'sans-serif'],
+          },
+          colors: {
+            toss: {
+              blue: '#3182F6',
+              blueDark: '#1B64DA',
+              blueSoft: '#EBF3FE',
+              bg: '#F8FAFC',
+              ink: '#191F28',
+              sub: '#6B7684',
+              muted: '#8B95A1',
+              danger: '#F04452',
+              dangerSoft: '#FFEBEE',
+              green: '#10B981',
+              greenSoft: '#ECFDF5',
+            }
+          }
+        }
+      }
+    };
+  </script>
+  <style>
+    body {
+      background-color: #F8FAFC;
+      color: #191F28;
+      -webkit-font-smoothing: antialiased;
+    }
+    .toss-card {
+      background: #FFFFFF;
+      border: 1px solid #E2E8F0;
+      border-radius: 20px;
+      box-shadow: 0 1px 2px rgba(15, 23, 42, 0.03);
+    }
+  </style>
+  {% block head_extra %}{% endblock %}
+</head>
+<body class="min-h-screen flex flex-col font-sans">
+  <!-- 상단 미니멀 4탭 네비게이션 -->
+  <header class="sticky top-0 z-30 bg-white/95 backdrop-blur border-b border-slate-200/80">
+    <div class="max-w-5xl mx-auto px-4 sm:px-6 h-16 flex items-center justify-between gap-4">
+      <a href="/" class="flex items-center gap-2.5 shrink-0">
+        <span class="w-8 h-8 rounded-xl bg-toss-blue text-white flex items-center justify-center font-bold text-sm shadow-sm">
+          AI
+        </span>
+        <div class="leading-tight">
+          <div class="font-bold text-[15px] text-toss-ink tracking-tight">AI 펀드매니저</div>
+          <div class="text-[11px] text-toss-muted hidden sm:block">Buffett-Style Personal Manager</div>
+        </div>
+      </a>
+
+      <nav class="flex items-center gap-1 sm:gap-2" aria-label="메인 탭">
+        {% set tabs = [
+          ('home', '/', '홈'),
+          ('screener', '/screener', '종목 발굴'),
+          ('portfolio', '/portfolio', '내 자산 관리'),
+          ('evolution', '/evolution', 'AI 진화 · 복기')
+        ] %}
+        {% for key, href, label in tabs %}
+        <a
+          href="{{ href }}"
+          class="px-3 sm:px-4 py-2 rounded-xl text-[13px] sm:text-[14px] font-semibold transition-colors
+            {% if active_tab == key %}
+              bg-toss-blueSoft text-toss-blue
+            {% else %}
+              text-toss-sub hover:bg-slate-100 hover:text-toss-ink
+            {% endif %}"
+        >
+          {{ label }}
+        </a>
+        {% endfor %}
+      </nav>
+    </div>
+  </header>
+
+  <!-- 메인 콘텐츠 -->
+  <main class="flex-1 max-w-5xl w-full mx-auto px-4 sm:px-6 py-7 sm:py-9">
+    {% block content %}{% endblock %}
+  </main>
+
+  <!-- 간결한 면책 푸터 -->
+  <footer class="max-w-5xl w-full mx-auto px-4 sm:px-6 py-6 text-center text-xs text-toss-muted">
+    자동 주문(매매 실행) 기능은 포함되지 않으며, 모든 정보는 개인 자산 관리 및 투자 참고용입니다.
+  </footer>
+
+  <!-- 공용 토스트 알림 -->
+  <div id="toast-root" class="fixed bottom-6 right-6 z-50 flex flex-col gap-2 max-w-sm"></div>
+
+  <script>
+    function showToast(message, isSuccess = true) {
+      const root = document.getElementById('toast-root');
+      const el = document.createElement('div');
+      el.className = `px-4 py-3 rounded-2xl text-sm font-medium shadow-lg border transition-all duration-300 ${
+        isSuccess
+          ? 'bg-toss-ink text-white border-slate-800'
+          : 'bg-white text-toss-danger border-red-200'
+      }`;
+      el.textContent = message;
+      root.appendChild(el);
+      setTimeout(() => {
+        el.style.opacity = '0';
+        el.style.transform = 'translateY(8px)';
+        setTimeout(() => el.remove(), 250);
+      }, 4200);
+    }
+  </script>
+  {% block scripts %}{% endblock %}
+</body>
+</html>

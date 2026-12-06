@@ -1,0 +1,33 @@
+# Secrets & Environment
+.env
+.env.local
+.env.*.local
+
+# SQLite Databases & Logs
+*.db
+*.sqlite
+*.sqlite3
+data/*.db
+data/*.sqlite*
+*.log
+
+# Python
+__pycache__/
+*.py[cod]
+*$py.class
+*.egg-info/
+.Python
+build/
+dist/
+.venv/
+venv/
+ENV/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+
+# OS & Editors
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/

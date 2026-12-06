@@ -1,0 +1,99 @@
+{
+  "version": "2.0",
+  "description": "Phase 2 종목 발굴 유니버스: 핵심/방어 ETF 10종 + S&P500 대표 우량주 60종 + 원천 차단 규칙",
+  "core_etfs": [
+    {
+      "ticker": "VOO",
+      "name": "Vanguard S&P 500 ETF",
+      "category": "CORE",
+      "account_hint": "ISA 계좌 우선 (국내 상장 S&P500 ETF 대응 가능, 한도 초과 시 토스증권)",
+      "is_high_dividend": false
+    },
+    {
+      "ticker": "QQQM",
+      "name": "Invesco NASDAQ 100 ETF",
+      "category": "CORE",
+      "account_hint": "ISA 계좌 우선 (국내 상장 나스닥100 ETF 대응 가능, 한도 초과 시 토스증권)",
+      "is_high_dividend": false
+    },
+    {
+      "ticker": "SCHD",
+      "name": "Schwab U.S. Dividend Equity ETF",
+      "category": "HIGH_DIVIDEND",
+      "account_hint": "ISA 계좌 우선 추천 (국내 상장 미국배당다우존스 ETF로 절세 극대화)",
+      "is_high_dividend": true
+    },
+    {
+      "ticker": "VTI",
+      "name": "Vanguard Total Stock Market ETF",
+      "category": "CORE",
+      "account_hint": "토스증권 (미국 전체 시장 코어 ETF)",
+      "is_high_dividend": false
+    },
+    {
+      "ticker": "360750.KS",
+      "name": "TIGER 미국S&P500",
+      "category": "CORE_ISA",
+      "account_hint": "ISA 계좌 우선 추천 (비과세·분리과세 절세 계좌 핵심)",
+      "is_high_dividend": false
+    },
+    {
+      "ticker": "458730.KS",
+      "name": "TIGER 미국배당다우존스",
+      "category": "HIGH_DIVIDEND_ISA",
+      "account_hint": "ISA 계좌 우선 추천 (고배당 ETF 절세 효과 극대화)",
+      "is_high_dividend": true
+    }
+  ],
+  "defensive_etfs": [
+    {
+      "ticker": "SGOV",
+      "name": "iShares 0-3 Month Treasury Bond ETF",
+      "category": "DEFENSIVE",
+      "account_hint": "토스증권 (초단기 미국 국채 · 달러 현금성 방어)",
+      "is_high_dividend": true
+    },
+    {
+      "ticker": "IEF",
+      "name": "iShares 7-10 Year Treasury Bond ETF",
+      "category": "DEFENSIVE",
+      "account_hint": "토스증권 (미국 중장기 국채 방어 슬롯)",
+      "is_high_dividend": false
+    },
+    {
+      "ticker": "GLD",
+      "name": "SPDR Gold Shares",
+      "category": "DEFENSIVE",
+      "account_hint": "토스증권 (인플레이션·하락장 금 방어 슬롯)",
+      "is_high_dividend": false
+    },
+    {
+      "ticker": "TLT",
+      "name": "iShares 20+ Year Treasury Bond ETF",
+      "category": "DEFENSIVE",
+      "account_hint": "토스증권 (금리 하락기 장기 국채 방어 슬롯)",
+      "is_high_dividend": false
+    }
+  ],
+  "quality_stocks": [
+    "AAPL", "MSFT", "NVDA", "AVGO", "ORCL", "ADBE", "CRM", "ACN", "CSCO", "TXN", "INTU", "QCOM",
+    "GOOGL", "META", "NFLX", "TMUS",
+    "AMZN", "HD", "MCD", "LOW", "NKE", "BKNG",
+    "COST", "WMT", "PG", "KO", "PEP", "CL", "MDLZ",
+    "LLY", "UNH", "JNJ", "ABBV", "MRK", "TMO", "ABT", "DHR", "ISRG",
+    "BRK-B", "JPM", "V", "MA", "SPGI", "BLK", "CB", "AXP",
+    "CAT", "HON", "UNP", "GE", "DE", "ETN", "WM", "LMT",
+    "XOM", "CVX", "LIN", "NEE", "SHW", "COP"
+  ],
+  "blocked_rules": {
+    "blocked_tickers": [
+      "TQQQ", "SQQQ", "SOXL", "SOXS", "UPRO", "SPXU",
+      "SH", "SDS", "PSQ", "QID", "UVXY", "VXX",
+      "LABU", "LABD", "NVDL", "NVDS", "TSLL", "TSLS", "TMF", "TMV"
+    ],
+    "blocked_keywords": [
+      "2x", "3x", "ultra", "ultrashort", "leveraged", "inverse",
+      "short ", "bear ", "daily 2x", "daily 3x"
+    ]
+  }
+}

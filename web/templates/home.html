@@ -1,0 +1,432 @@
+{% extends "base.html" %}
+
+{% block head_extra %}
+<script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.4/dist/chart.umd.min.js"></script>
+{% endblock %}
+
+{% block content %}
+<div class="space-y-6">
+  <!-- 적금 만기 예정 알림 배너 (30일 이내 적금이 있을 때만 표시) -->
+  {% if summary.upcoming_maturities %}
+  <section class="rounded-2xl bg-toss-blueSoft border border-blue-200/70 p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+    <div class="space-y-1">
+      <div class="inline-flex items-center gap-1.5 text-xs font-bold text-toss-blue">
+        <span>🔔</span>
+        <span>적금 만기 예정 → 분할 투입 계획 제안</span>
+      </div>
+      {% for mat in summary.upcoming_maturities %}
+      <p class="text-sm text-toss-ink font-medium leading-relaxed">
+        {{ mat.message }}
+      </p>
+      {% endfor %}
+    </div>
+    <a
+      href="/portfolio"
+      class="shrink-0 inline-flex items-center justify-center px-4 py-2 rounded-xl bg-white text-toss-blue text-xs font-semibold border border-blue-200 hover:bg-blue-50 transition"
+    >
+      적금 상세 보기
+    </a>
+  </section>
+  {% endif %}
+
+  <!-- 보유 종목 배당락일 D-7 이내 한 줄 알림 (해당 시에만 표시) -->
+  {% if holding_ex_dividends %}
+  <section class="rounded-2xl bg-amber-50/80 border border-amber-200/70 px-5 py-3.5 flex flex-wrap items-center justify-between gap-2 text-xs">
+    <div class="flex flex-wrap items-center gap-2 text-amber-900">
+      <span class="font-bold">🔔 보유 종목 배당락일 임박 (D-7 이내)</span>
+      <span class="text-amber-300">|</span>
+      <span class="font-medium">
+        {% for h in holding_ex_dividends %}{{ h.one_line }}{% if not loop.last %} · {% endif %}{% endfor %}
+      </span>
+    </div>
+    <a href="/portfolio" class="font-semibold text-amber-800 hover:underline shrink-0">내 자산 보기 →</a>
+  </section>
+  {% endif %}
+
+  <!-- 카드 1: 총 순자산 + 도넛 차트 -->
+  <section class="toss-card p-6 sm:p-7">
+    <div class="grid grid-cols-1 md:grid-cols-12 gap-8 items-center">
+      <div class="md:col-span-7 space-y-5">
+        <div class="space-y-1.5">
+          <div class="flex items-center gap-2 text-xs font-medium text-toss-sub">
+            <span>총 순자산</span>
+            <span class="text-slate-300">·</span>
+            <span>기준 환율 1달러 = {{ summary.usd_krw_rate | num(0) }}원</span>
+          </div>
+          <div class="text-3xl sm:text-4xl font-extrabold tracking-tight text-toss-ink">
+            {{ summary.total_net_worth_krw | krw }}
+          </div>
+          <div class="text-sm font-semibold {% if summary.total_profit_loss_krw >= 0 %}text-toss-blue{% else %}text-toss-danger{% endif %}">
+            투자 손익
+            {% if summary.total_profit_loss_krw >= 0 %}+{% endif %}{{ summary.total_profit_loss_krw | krw }}
+            ({% if summary.total_return_pct >= 0 %}+{% endif %}{{ summary.total_return_pct }}%)
+          </div>
+        </div>
+
+        <div class="grid grid-cols-1 sm:grid-cols-3 gap-3 pt-1">
+          <div class="rounded-2xl bg-slate-50 border border-slate-100 p-4">
+            <div class="text-xs text-toss-sub font-medium">즉시 투자 가능</div>
+            <div class="mt-1 text-base font-bold text-toss-ink">{{ summary.investable_cash_krw | krw }}</div>
+            <div class="mt-0.5 text-[11px] text-toss-muted">예수금만 계산</div>
+          </div>
+          <div class="rounded-2xl bg-slate-50 border border-slate-100 p-4">
+            <div class="text-xs text-toss-sub font-medium">전체 안전자산 비중</div>
+            <div class="mt-1 text-base font-bold text-toss-ink">{{ summary.safe_asset_ratio }}%</div>
+            <div class="mt-0.5 text-[11px] text-toss-muted">예수금·적금·방어 ETF</div>
+          </div>
+          <div class="rounded-2xl bg-slate-50 border border-slate-100 p-4">
+            <div class="text-xs text-toss-sub font-medium">적금 누적액</div>
+            <div class="mt-1 text-base font-bold text-toss-ink">{{ summary.savings_total_krw | krw }}</div>
+            <div class="mt-0.5 text-[11px] text-toss-muted">해지 추천 제외</div>
+          </div>
+        </div>
+      </div>
+
+      <div class="md:col-span-5 flex flex-col items-center">
+        {% if summary.donut_segments %}
+        <div class="w-48 h-48 relative">
+          <canvas id="netWorthDonut"></canvas>
+        </div>
+        <div class="mt-4 w-full grid grid-cols-2 gap-x-4 gap-y-2 text-xs">
+          {% for seg in summary.donut_segments %}
+          <div class="flex items-center justify-between gap-2">
+            <span class="inline-flex items-center gap-1.5 text-toss-sub truncate">
+              <span class="w-2.5 h-2.5 rounded-full shrink-0" style="background: {{ seg.color }};"></span>
+              <span class="truncate">{{ seg.label }}</span>
+            </span>
+            <span class="font-semibold text-toss-ink">{{ seg.pct }}%</span>
+          </div>
+          {% endfor %}
+        </div>
+        {% else %}
+        <div class="text-center py-10 space-y-2">
+          <p class="text-sm text-toss-sub">등록된 자산이 아직 없습니다.</p>
+          <a href="/portfolio" class="inline-block text-xs font-semibold text-toss-blue hover:underline">
+            내 자산 등록하러 가기 →
+          </a>
+        </div>
+        {% endif %}
+      </div>
+    </div>
+  </section>
+
+  <!-- 카드 2 & 카드 3: 시장 국면 목표비중 + 오늘의 추천 액션 -->
+  <div class="grid grid-cols-1 md:grid-cols-2 gap-6">
+    <!-- 카드 2: 시장 국면 & 최적 목표비중 -->
+    <section class="toss-card p-6 space-y-5">
+      <div class="flex items-start justify-between gap-3">
+        <div>
+          <h2 class="text-base font-bold text-toss-ink">시장 국면 & 목표 비중</h2>
+          <p class="text-xs text-toss-sub mt-1">{{ summary.regime.summary }}</p>
+        </div>
+        <span class="shrink-0 px-3 py-1 rounded-full text-xs font-bold
+          {% if summary.regime.code == 'FEAR' %}bg-toss-dangerSoft text-toss-danger
+          {% elif summary.regime.code == 'OVERHEATED' %}bg-amber-50 text-amber-700
+          {% else %}bg-toss-blueSoft text-toss-blue{% endif %}">
+          {{ summary.regime.label }}
+        </span>
+      </div>
+
+      {% if (latest_regime and latest_regime.macro) or cnn_fear_greed or fx_thermometer %}
+      <div id="home-aux-box" class="space-y-1.5 text-[11px] text-toss-sub bg-slate-50 rounded-xl px-3.5 py-2.5 border border-slate-100">
+        <div id="home-macro-line" class="flex flex-wrap items-center gap-x-2 gap-y-1">
+          {% if latest_regime and latest_regime.macro %}
+            {% if latest_regime.macro.vix is not none %}
+            <span>VIX <strong class="text-toss-ink">{{ latest_regime.macro.vix }}</strong></span>
+            <span class="text-slate-300">·</span>
+            {% endif %}
+            {% if latest_regime.macro.sp500_vs_ma200_pct is not none %}
+            <span>S&amp;P500 200일선 <strong class="text-toss-ink">{% if latest_regime.macro.sp500_vs_ma200_pct >= 0 %}+{% endif %}{{ latest_regime.macro.sp500_vs_ma200_pct }}%</strong></span>
+            <span class="text-slate-300">·</span>
+            {% endif %}
+            {% if latest_regime.macro.us10y_yield is not none %}
+            <span>미10년물 <strong class="text-toss-ink">{{ latest_regime.macro.us10y_yield }}%</strong></span>
+            {% endif %}
+          {% endif %}
+          <span id="home-cnn-chip" class="{% if not cnn_fear_greed %}hidden{% endif %} inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-white border border-slate-200 font-semibold text-toss-ink">
+            {% if cnn_fear_greed %}🧭 {{ cnn_fear_greed.one_line }}{% endif %}
+          </span>
+        </div>
+        <div id="home-fx-line" class="{% if not fx_thermometer %}hidden{% endif %} text-[11px] font-medium
+          {% if fx_thermometer and fx_thermometer.tone == 'good' %}text-emerald-700
+          {% elif fx_thermometer and fx_thermometer.tone == 'warning' %}text-amber-700
+          {% else %}text-toss-sub{% endif %}">
+          {% if fx_thermometer %}🌡️ 환율 온도계: {{ fx_thermometer.one_line }}{% endif %}
+        </div>
+      </div>
+      {% else %}
+      <div id="home-aux-box" class="hidden space-y-1.5 text-[11px] text-toss-sub bg-slate-50 rounded-xl px-3.5 py-2.5 border border-slate-100">
+        <div id="home-macro-line" class="flex flex-wrap items-center gap-x-2 gap-y-1">
+          <span id="home-cnn-chip" class="hidden inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-white border border-slate-200 font-semibold text-toss-ink"></span>
+        </div>
+        <div id="home-fx-line" class="hidden text-[11px] font-medium text-toss-sub"></div>
+      </div>
+      {% endif %}
+
+      <div class="space-y-4">
+        {% for alloc in summary.allocations %}
+        <div class="space-y-1.5">
+          <div class="flex items-center justify-between text-xs">
+            <span class="font-semibold text-toss-ink">{{ alloc.label }}</span>
+            <span class="text-toss-sub">
+              현재 <strong class="text-toss-ink">{{ alloc.actual_pct }}%</strong>
+              <span class="text-slate-300 mx-1">/</span>
+              목표 {{ alloc.target_pct | int }}%
+              <span class="ml-1 font-semibold {% if alloc.gap_pct > 5 %}text-toss-danger{% elif alloc.gap_pct < -5 %}text-toss-blue{% else %}text-toss-muted{% endif %}">
+                ({% if alloc.gap_pct > 0 %}+{% endif %}{{ alloc.gap_pct }}%p)
+              </span>
+            </span>
+          </div>
+          <div class="relative h-2.5 w-full rounded-full bg-slate-100 overflow-hidden">
+            <div
+              class="h-full rounded-full transition-all duration-500"
+              style="width: {{ [alloc.actual_pct, 100] | min }}%; background-color: {{ alloc.color }};"
+            ></div>
+            <div
+              class="absolute top-0 bottom-0 w-0.5 bg-slate-500/70"
+              style="left: {{ [alloc.target_pct, 100] | min }}%;"
+              title="목표 비중 {{ alloc.target_pct }}%"
+            ></div>
+          </div>
+        </div>
+        {% endfor %}
+      </div>
+    </section>
+
+    <!-- 카드 3: 오늘의 추천 액션 (최대 3줄) -->
+    <section class="toss-card p-6 flex flex-col justify-between space-y-4">
+      <div class="space-y-4">
+        <div class="flex items-center justify-between">
+          <h2 class="text-base font-bold text-toss-ink">오늘의 추천 액션</h2>
+          <span class="text-xs text-toss-muted">최대 3줄 요약</span>
+        </div>
+
+        <ul class="space-y-3">
+          {% for action in summary.today_actions %}
+          <li class="p-3.5 rounded-2xl bg-slate-50 border border-slate-100 flex items-start gap-3">
+            <span class="shrink-0 mt-0.5 px-2.5 py-0.5 rounded-lg text-[11px] font-bold
+              {% if action.tone == 'danger' %}
+                bg-toss-dangerSoft text-toss-danger
+              {% elif action.tone == 'primary' or action.tone == 'info' %}
+                bg-toss-blueSoft text-toss-blue
+              {% else %}
+                bg-slate-200/80 text-toss-sub
+              {% endif %}">
+              {{ action.tag }}
+            </span>
+            <p class="text-[13px] text-toss-ink leading-relaxed">{{ action.text }}</p>
+          </li>
+          {% endfor %}
+        </ul>
+      </div>
+
+      <div class="pt-2 flex items-center justify-between text-xs text-toss-muted border-t border-slate-100">
+        <span>전략 {{ summary.strategy_version }} · 개별주 상한 15% · 최소 현금 5%</span>
+        <a href="/portfolio" class="font-semibold text-toss-blue hover:underline">자산 편집 →</a>
+      </div>
+    </section>
+  </div>
+
+  <!-- 카드 4: 디스코드 2채널 알림 발송 -->
+  <section class="toss-card p-6 space-y-4">
+    <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+      <div>
+        <h2 class="text-base font-bold text-toss-ink">디스코드 알림 발송</h2>
+        <p class="text-xs text-toss-sub mt-1">
+          실제 시장 국면·환율 온도계·보유 배당락일·버핏 Top 3가 담긴 최신 정기 브리핑을 즉시 받아볼 수 있습니다. (수동 발송은 휴장일에도 동작)
+        </p>
+      </div>
+      <div class="flex items-center gap-3 text-xs">
+        <span class="inline-flex items-center gap-1.5 text-toss-sub">
+          <span class="w-2 h-2 rounded-full {% if webhook_status.daily %}bg-toss-green{% else %}bg-slate-300{% endif %}"></span>
+          #정기-브리핑 {% if webhook_status.daily %}연결됨{% else %}미설정{% endif %}
+        </span>
+        <span class="inline-flex items-center gap-1.5 text-toss-sub">
+          <span class="w-2 h-2 rounded-full {% if webhook_status.urgent %}bg-toss-green{% else %}bg-slate-300{% endif %}"></span>
+          #긴급-타이밍 {% if webhook_status.urgent %}연결됨{% else %}미설정{% endif %}
+        </span>
+      </div>
+    </div>
+
+    <div class="flex flex-wrap items-center gap-3">
+      <button
+        type="button"
+        id="btn-discord-daily"
+        onclick="sendRealDailyBriefing()"
+        class="px-4 py-2.5 rounded-xl bg-toss-blue hover:bg-toss-blueDark text-white text-sm font-semibold transition cursor-pointer disabled:opacity-50"
+      >
+        #정기-브리핑 지금 발송
+      </button>
+      <button
+        type="button"
+        id="btn-discord-urgent"
+        onclick="runUrgentMonitorCheck()"
+        class="px-4 py-2.5 rounded-xl bg-white hover:bg-red-50 text-toss-danger border border-red-200 text-sm font-semibold transition cursor-pointer disabled:opacity-50"
+      >
+        #긴급-타이밍 지금 점검
+      </button>
+    </div>
+
+    <div id="discord-feedback" class="hidden rounded-xl px-4 py-3 text-xs font-medium"></div>
+  </section>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script>
+  const donutData = {{ summary.donut_segments | tojson }};
+  const canvas = document.getElementById('netWorthDonut');
+  if (canvas && donutData.length > 0) {
+    new Chart(canvas, {
+      type: 'doughnut',
+      data: {
+        labels: donutData.map(d => d.label),
+        datasets: [{
+          data: donutData.map(d => d.value),
+          backgroundColor: donutData.map(d => d.color),
+          borderWidth: 2,
+          borderColor: '#FFFFFF',
+          hoverOffset: 4,
+        }],
+      },
+      options: {
+        responsive: true,
+        maintainAspectRatio: true,
+        cutout: '68%',
+        plugins: {
+          legend: { display: false },
+          tooltip: {
+            callbacks: {
+              label: (ctx) => {
+                const seg = donutData[ctx.dataIndex];
+                return ` ${seg.label}: ${Number(seg.value).toLocaleString()}원 (${seg.pct}%)`;
+              }
+            }
+          }
+        }
+      }
+    });
+  }
+
+  const NEED_AUX_HYDRATE = {{ (not cnn_fear_greed or not fx_thermometer) | tojson }};
+  if (NEED_AUX_HYDRATE) {
+    fetch('/api/market/aux')
+      .then(r => r.ok ? r.json() : null)
+      .then(data => {
+        if (!data) return;
+        const box = document.getElementById('home-aux-box');
+        const cnnEl = document.getElementById('home-cnn-chip');
+        const fxEl = document.getElementById('home-fx-line');
+        let shown = false;
+        if (data.cnn_fear_greed && data.cnn_fear_greed.one_line && cnnEl) {
+          cnnEl.textContent = `🧭 ${data.cnn_fear_greed.one_line}`;
+          cnnEl.classList.remove('hidden');
+          shown = true;
+        }
+        if (data.fx_thermometer && data.fx_thermometer.one_line && fxEl) {
+          fxEl.textContent = `🌡️ 환율 온도계: ${data.fx_thermometer.one_line}`;
+          fxEl.classList.remove('hidden', 'text-emerald-700', 'text-amber-700', 'text-toss-sub');
+          if (data.fx_thermometer.tone === 'good') fxEl.classList.add('text-emerald-700');
+          else if (data.fx_thermometer.tone === 'warning') fxEl.classList.add('text-amber-700');
+          else fxEl.classList.add('text-toss-sub');
+          shown = true;
+        }
+        if (shown && box) box.classList.remove('hidden');
+      })
+      .catch(() => {});
+  }
+
+  async function sendRealDailyBriefing() {
+    const btn = document.getElementById('btn-discord-daily');
+    const box = document.getElementById('discord-feedback');
+    const originalText = btn.textContent;
+    btn.disabled = true;
+    btn.textContent = '실제 브리핑 생성 · 발송 중...';
+
+    try {
+      const res = await fetch('/api/briefing/send', { method: 'POST' });
+      const data = await res.json();
+      box.classList.remove('hidden', 'bg-toss-greenSoft', 'text-emerald-800', 'border-emerald-200', 'bg-toss-dangerSoft', 'text-toss-danger', 'border-red-200');
+      box.classList.add('border');
+      if (res.ok && data.ok) {
+        box.classList.add('bg-toss-greenSoft', 'text-emerald-800', 'border-emerald-200');
+        showToast(data.message, true);
+      } else {
+        box.classList.add('bg-toss-dangerSoft', 'text-toss-danger', 'border-red-200');
+        showToast(data.message || '브리핑 발송에 실패했습니다.', false);
+      }
+      box.textContent = data.message || '응답을 확인해 주세요.';
+    } catch (err) {
+      box.classList.remove('hidden');
+      box.className = 'rounded-xl px-4 py-3 text-xs font-medium border bg-toss-dangerSoft text-toss-danger border-red-200';
+      box.textContent = '서버와 통신 중 오류가 발생했습니다.';
+      showToast('서버 통신 오류가 발생했습니다.', false);
+    } finally {
+      btn.disabled = false;
+      btn.textContent = originalText;
+    }
+  }
+
+  async function runUrgentMonitorCheck() {
+    const btn = document.getElementById('btn-discord-urgent');
+    const box = document.getElementById('discord-feedback');
+    const originalText = btn.textContent;
+    btn.disabled = true;
+    btn.textContent = '실시간 감시 점검 중...';
+
+    try {
+      const res = await fetch('/api/monitor/check', { method: 'POST' });
+      const data = await res.json();
+      box.classList.remove('hidden', 'bg-toss-greenSoft', 'text-emerald-800', 'border-emerald-200', 'bg-toss-dangerSoft', 'text-toss-danger', 'border-red-200');
+      box.classList.add('border');
+      if (res.ok && data.ok) {
+        box.classList.add('bg-toss-greenSoft', 'text-emerald-800', 'border-emerald-200');
+        showToast(data.message, true);
+      } else {
+        box.classList.add('bg-toss-dangerSoft', 'text-toss-danger', 'border-red-200');
+        showToast(data.message || '긴급 점검 발송에 실패했습니다.', false);
+      }
+      box.textContent = data.message || '응답을 확인해 주세요.';
+    } catch (err) {
+      box.classList.remove('hidden');
+      box.className = 'rounded-xl px-4 py-3 text-xs font-medium border bg-toss-dangerSoft text-toss-danger border-red-200';
+      box.textContent = '서버와 통신 중 오류가 발생했습니다.';
+      showToast('서버 통신 오류가 발생했습니다.', false);
+    } finally {
+      btn.disabled = false;
+      btn.textContent = originalText;
+    }
+  }
+
+  async function sendDiscordTest(channel) {
+    const btn = document.getElementById(`btn-discord-${channel}`);
+    const box = document.getElementById('discord-feedback');
+    const originalText = btn.textContent;
+    btn.disabled = true;
+    btn.textContent = '발송 중...';
+
+    try {
+      const res = await fetch(`/api/discord/test/${channel}`, { method: 'POST' });
+      const data = await res.json();
+      box.classList.remove('hidden', 'bg-toss-greenSoft', 'text-emerald-800', 'border-emerald-200', 'bg-toss-dangerSoft', 'text-toss-danger', 'border-red-200');
+      box.classList.add('border');
+      if (res.ok && data.ok) {
+        box.classList.add('bg-toss-greenSoft', 'text-emerald-800', 'border-emerald-200');
+        showToast(data.message, true);
+      } else {
+        box.classList.add('bg-toss-dangerSoft', 'text-toss-danger', 'border-red-200');
+        showToast(data.message || '발송에 실패했습니다.', false);
+      }
+      box.textContent = data.message || '응답을 확인해 주세요.';
+    } catch (err) {
+      box.classList.remove('hidden');
+      box.className = 'rounded-xl px-4 py-3 text-xs font-medium border bg-toss-dangerSoft text-toss-danger border-red-200';
+      box.textContent = '서버와 통신 중 오류가 발생했습니다.';
+      showToast('서버 통신 오류가 발생했습니다.', false);
+    } finally {
+      btn.disabled = false;
+      btn.textContent = originalText;
+    }
+  }
+</script>
+{% endblock %}

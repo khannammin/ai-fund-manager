@@ -1,0 +1,1115 @@
+{% extends "base.html" %}
+
+{% block head_extra %}
+<script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.4/dist/chart.umd.min.js"></script>
+{% endblock %}
+
+{% block content %}
+<div class="space-y-6">
+  <!-- 상단 타이틀 + 자산 추가 버튼 -->
+  <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+    <div>
+      <h1 class="text-xl sm:text-2xl font-extrabold text-toss-ink tracking-tight">내 자산 관리</h1>
+      <p class="text-xs sm:text-sm text-toss-sub mt-1">
+        토스증권(미국주식·ETF), ISA ETF, 예수금, 적금을 한 곳에서 통합 관리합니다.
+      </p>
+    </div>
+    <button
+      type="button"
+      onclick="openCreateModal()"
+      class="inline-flex items-center justify-center gap-1.5 px-4 py-2.5 rounded-xl bg-toss-blue hover:bg-toss-blueDark text-white text-sm font-semibold transition cursor-pointer shrink-0"
+    >
+      <span>+</span>
+      <span>자산 추가</span>
+    </button>
+  </div>
+
+  <!-- Phase 1.5: 포트폴리오 건강 점수 + 월평균 예상 배당금 요약 카드 -->
+  <section class="toss-card p-5 sm:p-6">
+    <div class="flex flex-col lg:flex-row lg:items-center justify-between gap-5">
+      <div class="grid grid-cols-1 sm:grid-cols-2 gap-4 sm:gap-8 flex-1">
+        <!-- 종합 건강 점수 -->
+        <div class="flex items-center gap-4">
+          <div id="diag-score-circle" class="w-14 h-14 rounded-2xl flex flex-col items-center justify-center shrink-0
+            {% if latest_diagnosis %}
+              {% if latest_diagnosis.health_score >= 80 %}bg-toss-greenSoft text-emerald-700
+              {% elif latest_diagnosis.health_score >= 60 %}bg-amber-50 text-amber-700
+              {% else %}bg-toss-dangerSoft text-toss-danger{% endif %}
+            {% else %}bg-slate-100 text-toss-muted{% endif %}">
+            <span id="diag-score-val" class="text-xl font-extrabold leading-none">
+              {% if latest_diagnosis %}{{ latest_diagnosis.health_score }}{% else %}--{% endif %}
+            </span>
+            <span class="text-[10px] font-semibold mt-0.5">/ 100</span>
+          </div>
+          <div class="min-w-0">
+            <div class="flex items-center gap-2 flex-wrap">
+              <span class="text-xs font-semibold text-toss-sub">포트폴리오 건강 점수</span>
+              <span id="diag-grade-pill" class="px-2 py-0.5 rounded-full text-[11px] font-bold
+                {% if latest_diagnosis %}
+                  {% if latest_diagnosis.health_score >= 80 %}bg-toss-greenSoft text-emerald-700
+                  {% elif latest_diagnosis.health_score >= 60 %}bg-amber-50 text-amber-700
+                  {% else %}bg-toss-dangerSoft text-toss-danger{% endif %}
+                {% else %}bg-slate-100 text-toss-muted{% endif %}">
+                {% if latest_diagnosis %}{{ latest_diagnosis.health_grade }}{% else %}미진단{% endif %}
+              </span>
+            </div>
+            <div id="diag-meta-line" class="mt-1 text-[11px] text-toss-muted flex flex-wrap items-center gap-x-2 gap-y-0.5">
+              {% if latest_diagnosis %}
+                <span>최근 진단 {{ latest_diagnosis.created_at | replace('T', ' ') }}</span>
+                <span>·</span>
+                <span class="inline-flex items-center gap-1 font-semibold {% if latest_diagnosis.ai_report.is_ai_generated %}text-toss-blue{% else %}text-toss-sub{% endif %}">
+                  {% if latest_diagnosis.ai_report.is_ai_generated %}✨{% else %}⚙️{% endif %}
+                  {{ latest_diagnosis.ai_report.source_label or ('Gemini AI 분석' if latest_diagnosis.ai_report.is_ai_generated else '규칙 기반 분석 (폴백)') }}
+                </span>
+              {% else %}
+                <span>실시간 시세·환율과 배당 이력을 불러와 진단해 보세요.</span>
+              {% endif %}
+            </div>
+          </div>
+        </div>
+
+        <!-- 월평균 예상 배당금 -->
+        <div class="sm:border-l sm:border-slate-100 sm:pl-6 flex flex-col justify-center">
+          <div class="text-xs font-semibold text-toss-sub">월평균 예상 배당금 (세후)</div>
+          <div id="diag-monthly-div" class="mt-1 text-xl font-extrabold text-toss-ink">
+            {% if latest_diagnosis %}{{ latest_diagnosis.monthly_avg_dividend_after_tax_krw | krw }}{% else %}--{% endif %}
+          </div>
+          <div id="diag-div-sub" class="mt-0.5 text-[11px] text-toss-muted">
+            {% if latest_diagnosis %}
+              이번 달 {{ latest_diagnosis.current_month_dividend_after_tax_krw | krw }} · 연 {{ latest_diagnosis.annual_dividend_after_tax_krw | krw }} (세후)
+            {% else %}
+              미국 15% 배당세 차감 · ISA 절세 구분 계산
+            {% endif %}
+          </div>
+        </div>
+      </div>
+
+      <!-- 우측 액션 버튼 -->
+      <div class="flex flex-wrap items-center gap-2 shrink-0">
+        <button
+          type="button"
+          id="btn-run-diagnosis"
+          onclick="runDiagnosis()"
+          class="px-4 py-2.5 rounded-xl bg-toss-blue hover:bg-toss-blueDark text-white text-xs sm:text-sm font-semibold transition cursor-pointer disabled:opacity-50"
+        >
+          AI 정밀 진단 실행
+        </button>
+        <button
+          type="button"
+          id="btn-open-diagnosis"
+          onclick="openDiagnosisModal()"
+          class="px-3.5 py-2.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-toss-ink text-xs sm:text-sm font-semibold transition cursor-pointer {% if not latest_diagnosis %}hidden{% endif %}"
+        >
+          진단서 보기
+        </button>
+        <button
+          type="button"
+          id="btn-discord-diagnosis"
+          onclick="sendDiagnosisToDiscord()"
+          class="px-3.5 py-2.5 rounded-xl bg-white hover:bg-blue-50 text-toss-blue border border-blue-200 text-xs sm:text-sm font-semibold transition cursor-pointer disabled:opacity-50 {% if not latest_diagnosis %}hidden{% endif %}"
+        >
+          디스코드로 진단서 받기
+        </button>
+      </div>
+    </div>
+  </section>
+
+  <!-- 핵심 요약 4지표 카드 -->
+  <section class="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4">
+    <div class="toss-card p-5">
+      <div class="text-xs text-toss-sub font-medium">총 순자산</div>
+      <div class="mt-1.5 text-lg sm:text-xl font-extrabold text-toss-ink">{{ summary.total_net_worth_krw | krw }}</div>
+    </div>
+    <div class="toss-card p-5">
+      <div class="text-xs text-toss-sub font-medium">주식 · ETF 평가액</div>
+      <div class="mt-1.5 text-lg sm:text-xl font-extrabold text-toss-ink">{{ summary.total_invested_value_krw | krw }}</div>
+    </div>
+    <div class="toss-card p-5">
+      <div class="text-xs text-toss-sub font-medium">즉시 투자 가능 (예수금)</div>
+      <div class="mt-1.5 text-lg sm:text-xl font-extrabold text-toss-blue">{{ summary.investable_cash_krw | krw }}</div>
+    </div>
+    <div class="toss-card p-5">
+      <div class="text-xs text-toss-sub font-medium">적금 누적액</div>
+      <div class="mt-1.5 text-lg sm:text-xl font-extrabold text-toss-ink">{{ summary.savings_total_krw | krw }}</div>
+    </div>
+  </section>
+
+  <!-- 보유 자산 리스트 카드 -->
+  <section class="toss-card overflow-hidden">
+    <div class="p-5 sm:p-6 border-b border-slate-100 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+      <div class="flex items-center gap-2">
+        <h2 class="text-base font-bold text-toss-ink">보유 자산 목록</h2>
+        <span class="text-xs font-semibold px-2 py-0.5 rounded-full bg-slate-100 text-toss-sub">
+          {{ summary.asset_count }}건
+        </span>
+      </div>
+
+      <!-- 카테고리 필터 -->
+      <div class="flex items-center gap-1.5 text-xs" id="asset-filters">
+        <button type="button" data-filter="ALL" onclick="filterAssets('ALL', this)" class="filter-btn px-3 py-1.5 rounded-lg font-semibold bg-toss-ink text-white cursor-pointer">전체</button>
+        <button type="button" data-filter="INVEST" onclick="filterAssets('INVEST', this)" class="filter-btn px-3 py-1.5 rounded-lg font-semibold bg-slate-100 text-toss-sub hover:bg-slate-200 cursor-pointer">주식·ETF</button>
+        <button type="button" data-filter="CASH" onclick="filterAssets('CASH', this)" class="filter-btn px-3 py-1.5 rounded-lg font-semibold bg-slate-100 text-toss-sub hover:bg-slate-200 cursor-pointer">예수금</button>
+        <button type="button" data-filter="SAVINGS" onclick="filterAssets('SAVINGS', this)" class="filter-btn px-3 py-1.5 rounded-lg font-semibold bg-slate-100 text-toss-sub hover:bg-slate-200 cursor-pointer">적금</button>
+      </div>
+    </div>
+
+    {% if summary.assets %}
+    <div class="divide-y divide-slate-100" id="asset-list">
+      {% for item in summary.assets %}
+      <div
+        class="asset-row p-5 sm:px-6 flex flex-col sm:flex-row sm:items-center justify-between gap-4 hover:bg-slate-50/70 transition"
+        data-type="{{ item.asset_type }}"
+      >
+        <!-- 좌측: 종목/자산 정보 -->
+        <div class="space-y-1 min-w-0">
+          <div class="flex flex-wrap items-center gap-2">
+            <span class="font-bold text-[15px] text-toss-ink">{{ item.name }}</span>
+            {% if item.ticker %}
+            <span class="text-xs font-semibold text-toss-muted">{{ item.ticker }}</span>
+            {% endif %}
+            <!-- SPEC 5: 각 종목 옆에 유지 / 추가매수 / 고평가 주의 뱃지 1개만 표시 -->
+            <span class="px-2.5 py-0.5 rounded-full text-[11px] font-bold
+              {% if item.status_tone == 'danger' %}
+                bg-toss-dangerSoft text-toss-danger
+              {% elif item.status_tone == 'primary' %}
+                bg-toss-blueSoft text-toss-blue
+              {% else %}
+                bg-slate-100 text-toss-sub
+              {% endif %}">
+              {{ item.status_badge }}
+            </span>
+            {% if item.ticker and holding_ex_map and item.ticker in holding_ex_map %}
+            <span class="px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-amber-50 text-amber-700">
+              🔔 {{ holding_ex_map[item.ticker].badge }}
+            </span>
+            {% endif %}
+          </div>
+
+          <div class="text-xs text-toss-sub flex flex-wrap items-center gap-x-2 gap-y-1">
+            <span>{{ item.account_name }} · {{ item.type_label }}</span>
+            <span class="text-slate-300">|</span>
+            {% if item.asset_type in ['US_STOCK', 'US_ETF', 'ISA_ETF'] %}
+              <span>{{ item.quantity | num(4) }}주</span>
+              <span>· 평단 {% if item.currency == 'USD' %}${% endif %}{{ item.avg_price | num(2) }}{% if item.currency == 'KRW' %}원{% endif %}</span>
+              <span>· 현재가 {% if item.currency == 'USD' %}${% endif %}{{ item.current_price | num(2) }}{% if item.currency == 'KRW' %}원{% endif %}</span>
+            {% elif item.asset_type == 'SAVINGS' %}
+              <span>월 납입 {{ item.monthly_contribution | krw }}</span>
+              {% if item.maturity_date %}
+              <span>· 만기 {{ item.maturity_date }}
+                {% if item.days_to_maturity is not none %}
+                  <strong class="{% if item.is_maturity_soon %}text-toss-blue{% endif %}">
+                    ({% if item.days_to_maturity >= 0 %}D-{{ item.days_to_maturity }}{% else %}만기 경과{% endif %})
+                  </strong>
+                {% endif %}
+              </span>
+              {% endif %}
+            {% else %}
+              <span>즉시 매수 가능 기준 현금 ({{ item.currency }})</span>
+            {% endif %}
+          </div>
+          {% if item.memo %}
+          <div class="text-[11px] text-toss-muted">{{ item.memo }}</div>
+          {% endif %}
+        </div>
+
+        <!-- 우측: 평가액·수익률·편집 버튼 -->
+        <div class="flex items-center justify-between sm:justify-end gap-5 shrink-0">
+          <div class="text-left sm:text-right">
+            <div class="font-bold text-[15px] text-toss-ink">{{ item.valuation_krw | krw }}</div>
+            <div class="text-xs mt-0.5">
+              {% if item.return_pct is not none %}
+                <span class="font-semibold {% if item.return_pct >= 0 %}text-toss-blue{% else %}text-toss-danger{% endif %}">
+                  {% if item.return_pct >= 0 %}+{% endif %}{{ item.return_pct }}%
+                </span>
+                <span class="text-toss-muted ml-1">비중 {{ item.weight_pct }}%</span>
+              {% else %}
+                <span class="text-toss-muted">비중 {{ item.weight_pct }}%</span>
+              {% endif %}
+            </div>
+          </div>
+
+          <div class="flex items-center gap-1.5">
+            <button
+              type="button"
+              onclick="openEditModal({{ item.id }})"
+              class="px-3 py-1.5 rounded-lg text-xs font-semibold text-toss-sub bg-slate-100 hover:bg-slate-200 hover:text-toss-ink transition cursor-pointer"
+            >
+              수정
+            </button>
+            <button
+              type="button"
+              onclick="confirmDeleteAsset({{ item.id }}, '{{ item.name | replace("'", "\\'") }}')"
+              class="px-3 py-1.5 rounded-lg text-xs font-semibold text-toss-danger bg-red-50 hover:bg-red-100 transition cursor-pointer"
+            >
+              삭제
+            </button>
+          </div>
+        </div>
+      </div>
+      {% endfor %}
+    </div>
+    {% else %}
+    <div class="py-16 text-center space-y-3">
+      <p class="text-sm text-toss-sub">등록된 자산이 없습니다. 첫 번째 자산을 추가해 보세요.</p>
+      <button
+        type="button"
+        onclick="openCreateModal()"
+        class="px-4 py-2 rounded-xl bg-toss-blue text-white text-xs font-semibold hover:bg-toss-blueDark transition cursor-pointer"
+      >
+        + 자산 추가하기
+      </button>
+    </div>
+    {% endif %}
+  </section>
+</div>
+
+<!-- Phase 1.5: 포트폴리오 정밀 진단서 상세 모달 -->
+<div id="diagnosis-modal" class="fixed inset-0 z-40 hidden items-center justify-center bg-slate-900/45 backdrop-blur-[2px] p-3 sm:p-5">
+  <div class="bg-white rounded-3xl border border-slate-200 shadow-2xl max-w-3xl w-full max-h-[90vh] flex flex-col overflow-hidden">
+    <!-- 모달 헤더 -->
+    <div class="px-6 py-5 border-b border-slate-100 flex items-start justify-between gap-4 shrink-0">
+      <div class="space-y-1">
+        <div class="flex flex-wrap items-center gap-2">
+          <h3 class="text-lg font-extrabold text-toss-ink">포트폴리오 정밀 진단서</h3>
+          <span id="modal-diag-score-badge" class="px-2.5 py-0.5 rounded-full text-xs font-bold bg-toss-blueSoft text-toss-blue"></span>
+          <span id="modal-diag-source-badge" class="px-2 py-0.5 rounded-md text-[11px] font-semibold bg-slate-100 text-toss-sub"></span>
+        </div>
+        <p id="modal-diag-subtitle" class="text-xs text-toss-muted"></p>
+      </div>
+      <button type="button" onclick="closeDiagnosisModal()" class="w-8 h-8 rounded-full hover:bg-slate-100 text-toss-sub flex items-center justify-center cursor-pointer shrink-0">✕</button>
+    </div>
+
+    <!-- 모달 본문 (스크롤 영역) -->
+    <div class="p-6 overflow-y-auto space-y-6 flex-1">
+      <!-- 0. 자산군 · 통화(원화/달러) · 섹터 비중 요약 -->
+      <section class="grid grid-cols-1 md:grid-cols-2 gap-4">
+        <div class="rounded-2xl bg-slate-50 border border-slate-100 p-4 space-y-2.5">
+          <div class="text-xs font-bold text-toss-ink">자산군 & 통화(원화/달러) 비중</div>
+          <div id="modal-asset-types" class="space-y-1.5 text-xs"></div>
+          <div class="pt-2 border-t border-slate-200/70">
+            <div id="modal-currency-bar" class="flex h-2.5 rounded-full overflow-hidden bg-slate-200"></div>
+            <div id="modal-currency-labels" class="mt-1.5 flex items-center justify-between text-[11px] text-toss-sub"></div>
+          </div>
+        </div>
+        <div class="rounded-2xl bg-slate-50 border border-slate-100 p-4 space-y-2.5">
+          <div class="text-xs font-bold text-toss-ink">섹터별 투자 비중</div>
+          <div id="modal-sectors" class="space-y-2 text-xs"></div>
+        </div>
+      </section>
+
+      <!-- ① 가드레일 신호등 + 보유 개별주 버핏 간이 점검 -->
+      <section class="space-y-3">
+        <h4 class="text-sm font-extrabold text-toss-ink">① 가드레일 신호등 & 개별주 버핏 간이 점검</h4>
+        <div id="modal-guardrails" class="grid grid-cols-1 sm:grid-cols-3 gap-3"></div>
+        <div id="modal-stock-checks-wrap" class="hidden rounded-2xl border border-slate-200/80 overflow-hidden">
+          <div class="px-4 py-2.5 bg-slate-50 border-b border-slate-100 text-xs font-bold text-toss-sub">
+            보유 미국 개별주 버핏 간이 점검 (ROE · 부채비율 · FCF · PER)
+          </div>
+          <div id="modal-stock-checks" class="divide-y divide-slate-100"></div>
+        </div>
+      </section>
+
+      <!-- ② 1월~12월 월별 예상 배당금 막대 차트 -->
+      <section class="rounded-2xl border border-slate-200/80 p-5 space-y-4">
+        <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <div>
+            <h4 class="text-sm font-extrabold text-toss-ink">② 1월~12월 월별 예상 배당금 캘린더</h4>
+            <p class="text-[11px] text-toss-muted mt-0.5">
+              최근 1년 배당 이력 기준 · 막대를 클릭하면 해당 월 지급 종목이 표시됩니다.
+            </p>
+          </div>
+          <div class="inline-flex rounded-xl bg-slate-100 p-1 text-xs font-semibold shrink-0 self-start">
+            <button type="button" id="btn-div-after" onclick="switchDividendTaxMode('after')" class="px-3 py-1 rounded-lg bg-white text-toss-ink shadow-xs cursor-pointer">세후 실수령</button>
+            <button type="button" id="btn-div-pre" onclick="switchDividendTaxMode('pre')" class="px-3 py-1 rounded-lg text-toss-sub cursor-pointer">세전</button>
+          </div>
+        </div>
+
+        <div id="modal-div-kpis" class="grid grid-cols-3 gap-3"></div>
+
+        <div class="h-52 w-full">
+          <canvas id="dividendBarChart"></canvas>
+        </div>
+
+        <!-- 선택한 월의 지급 종목 상세 -->
+        <div id="modal-month-detail" class="rounded-xl bg-slate-50 border border-slate-100 p-3.5 text-xs space-y-2"></div>
+        <div id="modal-tax-notes" class="text-[11px] text-toss-muted space-y-0.5"></div>
+      </section>
+
+      <!-- ③ AI 펀드매니저 3단 처방전 -->
+      <section class="space-y-3">
+        <div class="flex flex-wrap items-center justify-between gap-2">
+          <h4 class="text-sm font-extrabold text-toss-ink">③ AI 펀드매니저 3단 처방전</h4>
+          <span id="modal-ai-source-note" class="text-[11px] text-toss-muted"></span>
+        </div>
+        <div id="modal-ai-cards" class="grid grid-cols-1 gap-3"></div>
+      </section>
+    </div>
+
+    <!-- 모달 푸터 -->
+    <div class="px-6 py-4 border-t border-slate-100 bg-slate-50/70 flex flex-wrap items-center justify-between gap-3 shrink-0">
+      <button
+        type="button"
+        onclick="sendDiagnosisToDiscord()"
+        class="px-4 py-2 rounded-xl bg-white hover:bg-blue-50 text-toss-blue border border-blue-200 text-xs font-semibold transition cursor-pointer"
+      >
+        디스코드로 진단서 받기 (#정기-브리핑)
+      </button>
+      <div class="flex items-center gap-2">
+        <button
+          type="button"
+          onclick="runDiagnosis()"
+          class="px-4 py-2 rounded-xl bg-slate-200/80 hover:bg-slate-200 text-toss-ink text-xs font-semibold transition cursor-pointer"
+        >
+          최신 시세로 다시 진단
+        </button>
+        <button
+          type="button"
+          onclick="closeDiagnosisModal()"
+          class="px-4 py-2 rounded-xl bg-toss-ink text-white text-xs font-semibold transition cursor-pointer"
+        >
+          닫기
+        </button>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- 자산 추가 / 수정 모달 -->
+<div id="asset-modal" class="fixed inset-0 z-40 hidden items-center justify-center bg-slate-900/40 backdrop-blur-[1px] p-4">
+  <div class="bg-white rounded-3xl border border-slate-200 shadow-xl max-w-lg w-full max-h-[90vh] overflow-y-auto p-6 sm:p-7 space-y-5">
+    <div class="flex items-center justify-between">
+      <h3 id="modal-title" class="text-lg font-extrabold text-toss-ink">자산 추가</h3>
+      <button type="button" onclick="closeModal()" class="w-8 h-8 rounded-full hover:bg-slate-100 text-toss-sub flex items-center justify-center cursor-pointer">✕</button>
+    </div>
+
+    <form id="asset-form" class="space-y-4" onsubmit="submitAssetForm(event)">
+      <input type="hidden" id="field-id" value="" />
+
+      <!-- 자산 유형 선택 -->
+      <div>
+        <label class="block text-xs font-semibold text-toss-sub mb-1.5">자산 유형</label>
+        <select
+          id="field-asset-type"
+          onchange="onAssetTypeChange()"
+          class="w-full rounded-xl border border-slate-200 bg-slate-50 px-3.5 py-2.5 text-sm font-semibold text-toss-ink focus:outline-none focus:ring-2 focus:ring-toss-blue/30 focus:border-toss-blue"
+        >
+          <option value="US_STOCK">미국 개별주 (토스증권)</option>
+          <option value="US_ETF">미국 상장 ETF (토스증권)</option>
+          <option value="ISA_ETF">ISA 해외 ETF (국내 상장)</option>
+          <option value="CASH">예수금 (즉시 투자 가능)</option>
+          <option value="SAVINGS">적금 (누적액 · 월납입 · 만기일)</option>
+        </select>
+      </div>
+
+      <!-- 공통: 이름 + 계좌명 -->
+      <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+        <div>
+          <label class="block text-xs font-semibold text-toss-sub mb-1.5" id="label-name">종목명 / 자산명</label>
+          <input
+            type="text"
+            id="field-name"
+            required
+            placeholder="예: 애플, VOO, 청년적금"
+            class="w-full rounded-xl border border-slate-200 px-3.5 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-toss-blue/30 focus:border-toss-blue"
+          />
+        </div>
+        <div>
+          <label class="block text-xs font-semibold text-toss-sub mb-1.5">계좌 구분</label>
+          <input
+            type="text"
+            id="field-account"
+            placeholder="예: 토스증권, ISA 계좌"
+            class="w-full rounded-xl border border-slate-200 px-3.5 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-toss-blue/30 focus:border-toss-blue"
+          />
+        </div>
+      </div>
+
+      <!-- 주식/ETF 전용 필드 -->
+      <div id="section-invest" class="space-y-3">
+        <div class="grid grid-cols-2 gap-3">
+          <div>
+            <label class="block text-xs font-semibold text-toss-sub mb-1.5">티커 (종목코드)</label>
+            <input
+              type="text"
+              id="field-ticker"
+              placeholder="예: AAPL, VOO, 360750.KS"
+              class="w-full rounded-xl border border-slate-200 px-3.5 py-2.5 text-sm uppercase focus:outline-none focus:ring-2 focus:ring-toss-blue/30 focus:border-toss-blue"
+            />
+          </div>
+          <div>
+            <label class="block text-xs font-semibold text-toss-sub mb-1.5">통화</label>
+            <select
+              id="field-currency-invest"
+              class="w-full rounded-xl border border-slate-200 px-3.5 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-toss-blue/30 focus:border-toss-blue"
+            >
+              <option value="USD">USD (달러)</option>
+              <option value="KRW">KRW (원화)</option>
+            </select>
+          </div>
+        </div>
+
+        <div class="grid grid-cols-3 gap-3">
+          <div>
+            <label class="block text-xs font-semibold text-toss-sub mb-1.5">보유 수량</label>
+            <input type="number" step="any" min="0" id="field-quantity" placeholder="0" class="w-full rounded-xl border border-slate-200 px-3 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-toss-blue/30 focus:border-toss-blue" />
+          </div>
+          <div>
+            <label class="block text-xs font-semibold text-toss-sub mb-1.5">평균 매입가</label>
+            <input type="number" step="any" min="0" id="field-avg-price" placeholder="0" class="w-full rounded-xl border border-slate-200 px-3 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-toss-blue/30 focus:border-toss-blue" />
+          </div>
+          <div>
+            <label class="block text-xs font-semibold text-toss-sub mb-1.5">현재가</label>
+            <input type="number" step="any" min="0" id="field-current-price" placeholder="미입력 시 매입가" class="w-full rounded-xl border border-slate-200 px-3 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-toss-blue/30 focus:border-toss-blue" />
+          </div>
+        </div>
+
+        <label id="wrap-defensive" class="hidden items-center gap-2 text-xs text-toss-sub pt-1 cursor-pointer">
+          <input type="checkbox" id="field-is-defensive" class="rounded border-slate-300 text-toss-blue focus:ring-toss-blue" />
+          <span>방어 자산(채권·금 ETF: SGOV, IEF, GLD 등)으로 분류</span>
+        </label>
+      </div>
+
+      <!-- 예수금 전용 필드 -->
+      <div id="section-cash" class="hidden grid grid-cols-2 gap-3">
+        <div>
+          <label class="block text-xs font-semibold text-toss-sub mb-1.5">예수금 금액</label>
+          <input type="number" step="any" min="0" id="field-cash-amount" placeholder="예: 1500000" class="w-full rounded-xl border border-slate-200 px-3.5 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-toss-blue/30 focus:border-toss-blue" />
+        </div>
+        <div>
+          <label class="block text-xs font-semibold text-toss-sub mb-1.5">통화</label>
+          <select id="field-currency-cash" class="w-full rounded-xl border border-slate-200 px-3.5 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-toss-blue/30 focus:border-toss-blue">
+            <option value="KRW">KRW (원화)</option>
+            <option value="USD">USD (달러)</option>
+          </select>
+        </div>
+      </div>
+
+      <!-- 적금 전용 필드 -->
+      <div id="section-savings" class="hidden space-y-3">
+        <div class="grid grid-cols-2 gap-3">
+          <div>
+            <label class="block text-xs font-semibold text-toss-sub mb-1.5">현재 누적액 (원)</label>
+            <input type="number" step="any" min="0" id="field-savings-amount" placeholder="예: 3000000" class="w-full rounded-xl border border-slate-200 px-3.5 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-toss-blue/30 focus:border-toss-blue" />
+          </div>
+          <div>
+            <label class="block text-xs font-semibold text-toss-sub mb-1.5">월 납입액 (원)</label>
+            <input type="number" step="any" min="0" id="field-monthly" placeholder="예: 300000" class="w-full rounded-xl border border-slate-200 px-3.5 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-toss-blue/30 focus:border-toss-blue" />
+          </div>
+        </div>
+        <div>
+          <label class="block text-xs font-semibold text-toss-sub mb-1.5">만기일 (30일 전 자동 알림)</label>
+          <input type="date" id="field-maturity-date" class="w-full rounded-xl border border-slate-200 px-3.5 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-toss-blue/30 focus:border-toss-blue" />
+        </div>
+      </div>
+
+      <!-- 메모 -->
+      <div>
+        <label class="block text-xs font-semibold text-toss-sub mb-1.5">메모 (선택)</label>
+        <input type="text" id="field-memo" placeholder="투자 원칙이나 간단한 메모를 남겨보세요" class="w-full rounded-xl border border-slate-200 px-3.5 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-toss-blue/30 focus:border-toss-blue" />
+      </div>
+
+      <div id="form-error" class="hidden rounded-xl bg-toss-dangerSoft text-toss-danger text-xs font-medium px-3.5 py-2.5"></div>
+
+      <div class="flex items-center justify-end gap-2 pt-2">
+        <button type="button" onclick="closeModal()" class="px-4 py-2.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-toss-sub text-sm font-semibold cursor-pointer">취소</button>
+        <button type="submit" id="btn-submit-asset" class="px-5 py-2.5 rounded-xl bg-toss-blue hover:bg-toss-blueDark text-white text-sm font-semibold cursor-pointer">저장하기</button>
+      </div>
+    </form>
+  </div>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script>
+  const ASSETS_MAP = {};
+  {% for item in summary.assets %}
+  ASSETS_MAP[{{ item.id }}] = {{ item | tojson }};
+  {% endfor %}
+
+  let CURRENT_DIAGNOSIS = {{ latest_diagnosis | tojson }};
+  let DIVIDEND_TAX_MODE = 'after';
+  let DIVIDEND_CHART = null;
+  let SELECTED_MONTH = null;
+  let NEEDS_RELOAD_ON_CLOSE = false;
+
+  function fmtKrw(val) {
+    return `${Math.round(Number(val || 0)).toLocaleString()}원`;
+  }
+
+  function escapeHtml(str) {
+    return String(str || '')
+      .replace(/&/g, '&amp;')
+      .replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;');
+  }
+
+  // ------------------------------------------------------------------
+  // Phase 1.5 Diagnosis Modal & Dividend Chart
+  // ------------------------------------------------------------------
+  async function runDiagnosis() {
+    const btn = document.getElementById('btn-run-diagnosis');
+    const prevText = btn.textContent;
+    btn.disabled = true;
+    btn.textContent = '시세 · 배당 분석 중...';
+
+    try {
+      const res = await fetch('/api/diagnosis/run', { method: 'POST' });
+      const data = await res.json();
+      if (!res.ok) {
+        showToast(data.detail || '진단 실행 중 오류가 발생했습니다.', false);
+        return;
+      }
+      CURRENT_DIAGNOSIS = data.diagnosis;
+      NEEDS_RELOAD_ON_CLOSE = true;
+      updateSummaryCard(CURRENT_DIAGNOSIS);
+      openDiagnosisModal();
+      showToast('실시간 시세와 포트폴리오 정밀 진단을 완료했습니다.', true);
+    } catch (err) {
+      showToast('서버 통신 오류가 발생했습니다.', false);
+    } finally {
+      btn.disabled = false;
+      btn.textContent = prevText;
+    }
+  }
+
+  function updateSummaryCard(diag) {
+    if (!diag) return;
+    const score = diag.health_score ?? 0;
+    const circle = document.getElementById('diag-score-circle');
+    const pill = document.getElementById('diag-grade-pill');
+    const toneClass = score >= 80
+      ? 'bg-toss-greenSoft text-emerald-700'
+      : score >= 60
+        ? 'bg-amber-50 text-amber-700'
+        : 'bg-toss-dangerSoft text-toss-danger';
+
+    circle.className = `w-14 h-14 rounded-2xl flex flex-col items-center justify-center shrink-0 ${toneClass}`;
+    pill.className = `px-2 py-0.5 rounded-full text-[11px] font-bold ${toneClass}`;
+    document.getElementById('diag-score-val').textContent = score;
+    pill.textContent = diag.health_grade || '보통';
+
+    const ai = diag.ai_report || {};
+    const isAi = Boolean(ai.is_ai_generated);
+    const sourceLabel = ai.source_label || (isAi ? 'Gemini AI 분석' : '규칙 기반 분석 (폴백)');
+    const createdStr = String(diag.created_at || '').replace('T', ' ');
+    document.getElementById('diag-meta-line').innerHTML = `
+      <span>최근 진단 ${escapeHtml(createdStr)}</span>
+      <span>·</span>
+      <span class="inline-flex items-center gap-1 font-semibold ${isAi ? 'text-toss-blue' : 'text-toss-sub'}">
+        ${isAi ? '✨' : '⚙️'} ${escapeHtml(sourceLabel)}
+      </span>
+    `;
+
+    document.getElementById('diag-monthly-div').textContent = fmtKrw(diag.monthly_avg_dividend_after_tax_krw);
+    document.getElementById('diag-div-sub').textContent =
+      `이번 달 ${fmtKrw(diag.current_month_dividend_after_tax_krw)} · 연 ${fmtKrw(diag.annual_dividend_after_tax_krw)} (세후)`;
+
+    document.getElementById('btn-open-diagnosis').classList.remove('hidden');
+    document.getElementById('btn-discord-diagnosis').classList.remove('hidden');
+  }
+
+  function openDiagnosisModal() {
+    if (!CURRENT_DIAGNOSIS) {
+      showToast('먼저 [AI 정밀 진단 실행]을 눌러 주세요.', false);
+      return;
+    }
+    renderDiagnosisModal(CURRENT_DIAGNOSIS);
+    const modal = document.getElementById('diagnosis-modal');
+    modal.classList.remove('hidden');
+    modal.classList.add('flex');
+  }
+
+  function closeDiagnosisModal() {
+    const modal = document.getElementById('diagnosis-modal');
+    modal.classList.add('hidden');
+    modal.classList.remove('flex');
+    if (NEEDS_RELOAD_ON_CLOSE) {
+      window.location.reload();
+    }
+  }
+
+  function renderDiagnosisModal(diag) {
+    const analysis = diag.analysis || {};
+    const ai = diag.ai_report || {};
+    const div = analysis.dividends || {};
+
+    // 헤더 배지 + 생성 출처 표시
+    const score = diag.health_score ?? analysis.health_score ?? 0;
+    const scoreBadge = document.getElementById('modal-diag-score-badge');
+    scoreBadge.textContent = `${score}점 · ${diag.health_grade || ''}`;
+    scoreBadge.className = `px-2.5 py-0.5 rounded-full text-xs font-bold ${
+      score >= 80 ? 'bg-toss-greenSoft text-emerald-700'
+      : score >= 60 ? 'bg-amber-50 text-amber-700'
+      : 'bg-toss-dangerSoft text-toss-danger'
+    }`;
+
+    const isAi = Boolean(ai.is_ai_generated);
+    const sourceLabel = ai.source_label || (isAi ? 'Gemini AI 분석' : '규칙 기반 분석 (폴백)');
+    const srcBadge = document.getElementById('modal-diag-source-badge');
+    srcBadge.textContent = `${isAi ? '✨' : '⚙️'} ${sourceLabel}`;
+    srcBadge.className = `px-2 py-0.5 rounded-md text-[11px] font-semibold ${
+      isAi ? 'bg-toss-blueSoft text-toss-blue' : 'bg-slate-100 text-toss-sub'
+    }`;
+
+    const fxTag = analysis.fx_is_live ? '실시간 환율' : '기본 환율';
+    document.getElementById('modal-diag-subtitle').textContent =
+      `진단 시각 ${String(diag.created_at || '').replace('T', ' ')} · 적용 환율 1 USD = ${Number(diag.usd_krw_rate || 1400).toLocaleString()}원 (${fxTag})`;
+
+    // 자산군 & 통화 비중
+    const typeRows = (analysis.asset_type_breakdown || [])
+      .filter(t => t.amount_krw > 0)
+      .map(t => `
+        <div class="flex items-center justify-between gap-2">
+          <span class="inline-flex items-center gap-1.5 text-toss-sub">
+            <span class="w-2 h-2 rounded-full" style="background:${t.color};"></span>
+            <span>${escapeHtml(t.label)}</span>
+          </span>
+          <span class="font-semibold text-toss-ink">${t.pct}% <span class="text-toss-muted font-normal">(${fmtKrw(t.amount_krw)})</span></span>
+        </div>
+      `).join('');
+    document.getElementById('modal-asset-types').innerHTML = typeRows || '<div class="text-toss-muted">자산 없음</div>';
+
+    const currencies = analysis.currency_breakdown || [];
+    document.getElementById('modal-currency-bar').innerHTML = currencies.map(c =>
+      `<div style="width:${c.pct}%; background:${c.color};" title="${c.label} ${c.pct}%"></div>`
+    ).join('');
+    document.getElementById('modal-currency-labels').innerHTML = currencies.map(c =>
+      `<span><strong class="text-toss-ink">${escapeHtml(c.label)}</strong> ${c.pct}%</span>`
+    ).join('');
+
+    // 섹터 비중
+    const sectors = analysis.sector_breakdown || [];
+    document.getElementById('modal-sectors').innerHTML = sectors.length > 0
+      ? sectors.slice(0, 6).map(s => `
+          <div class="space-y-1">
+            <div class="flex items-center justify-between">
+              <span class="font-medium text-toss-ink truncate">${escapeHtml(s.sector)} <span class="text-[11px] text-toss-muted">(${escapeHtml((s.tickers || []).join(', '))})</span></span>
+              <span class="font-semibold text-toss-ink shrink-0">${s.pct}%</span>
+            </div>
+            <div class="h-1.5 w-full rounded-full bg-slate-200/80 overflow-hidden">
+              <div class="h-full rounded-full bg-toss-blue" style="width:${Math.min(100, s.pct)}%;"></div>
+            </div>
+          </div>
+        `).join('')
+      : '<div class="text-toss-muted">보유 중인 주식·ETF가 없습니다.</div>';
+
+    // ① 가드레일 신호등
+    const statusStyles = {
+      good: { dot: 'bg-toss-green', badge: 'bg-toss-greenSoft text-emerald-700', border: 'border-emerald-100' },
+      warning: { dot: 'bg-amber-400', badge: 'bg-amber-50 text-amber-700', border: 'border-amber-200/70' },
+      danger: { dot: 'bg-toss-danger', badge: 'bg-toss-dangerSoft text-toss-danger', border: 'border-red-200/80' },
+    };
+    document.getElementById('modal-guardrails').innerHTML = (analysis.guardrails || []).map(g => {
+      const st = statusStyles[g.status] || statusStyles.warning;
+      return `
+        <div class="rounded-2xl border ${st.border} bg-white p-4 space-y-1.5">
+          <div class="flex items-center justify-between gap-2">
+            <span class="inline-flex items-center gap-1.5 text-xs font-bold text-toss-ink">
+              <span class="w-2.5 h-2.5 rounded-full ${st.dot}"></span>
+              <span>${escapeHtml(g.label)}</span>
+            </span>
+            <span class="px-2 py-0.5 rounded-full text-[11px] font-bold ${st.badge}">${escapeHtml(g.value_text)}</span>
+          </div>
+          <div class="text-xs font-semibold text-toss-sub">${escapeHtml(g.title)}</div>
+          <p class="text-[11px] text-toss-muted leading-relaxed">${escapeHtml(g.detail)}</p>
+        </div>
+      `;
+    }).join('');
+
+    // 보유 미국 개별주 버핏 간이 점검
+    const stocks = analysis.stock_checks || [];
+    const stockWrap = document.getElementById('modal-stock-checks-wrap');
+    if (stocks.length > 0) {
+      stockWrap.classList.remove('hidden');
+      document.getElementById('modal-stock-checks').innerHTML = stocks.map(s => {
+        const st = statusStyles[s.status] || statusStyles.warning;
+        return `
+          <div class="px-4 py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-xs">
+            <div class="space-y-0.5">
+              <div class="flex items-center gap-2">
+                <span class="font-bold text-toss-ink">${escapeHtml(s.name)}</span>
+                <span class="text-toss-muted">${escapeHtml(s.ticker)}</span>
+                <span class="px-2 py-0.5 rounded-full text-[11px] font-bold ${st.badge}">${escapeHtml(s.label)}</span>
+              </div>
+              <div class="text-[11px] text-toss-muted">${escapeHtml(s.note)}</div>
+            </div>
+            <div class="flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] text-toss-sub shrink-0">
+              <span>ROE <strong class="text-toss-ink">${escapeHtml(s.roe_display)}</strong></span>
+              <span>부채 <strong class="text-toss-ink">${escapeHtml(s.debt_display)}</strong></span>
+              <span>FCF <strong class="text-toss-ink">${escapeHtml(s.fcf_display)}</strong></span>
+              <span>PER <strong class="text-toss-ink">${escapeHtml(s.pe_display)}</strong></span>
+            </div>
+          </div>
+        `;
+      }).join('');
+    } else {
+      stockWrap.classList.add('hidden');
+    }
+
+    // ② 월별 예상 배당금 KPI + 차트
+    SELECTED_MONTH = div.current_month || (new Date().getMonth() + 1);
+    renderDividendSection(div);
+
+    // ③ AI 3단 처방전
+    const noteEl = document.getElementById('modal-ai-source-note');
+    noteEl.textContent = isAi
+      ? `생성 출처: ✨ ${sourceLabel}`
+      : `생성 출처: ⚙️ ${sourceLabel}${ai.fallback_reason ? ` · ${ai.fallback_reason}` : ''}`;
+
+    const sections = [
+      { title: '① 잘하고 있는 점', tone: 'bg-toss-greenSoft/60 border-emerald-100 text-emerald-800', items: ai.strengths || [] },
+      { title: '② 가장 주의할 약점', tone: 'bg-amber-50/70 border-amber-100 text-amber-900', items: ai.weaknesses || [] },
+      { title: '③ 앞으로 채워야 할 자산 및 배당 방향', tone: 'bg-toss-blueSoft/60 border-blue-100 text-blue-900', items: ai.action_plan || [] },
+    ];
+    document.getElementById('modal-ai-cards').innerHTML = sections.map(sec => `
+      <div class="rounded-2xl border p-4 space-y-2 ${sec.tone}">
+        <div class="text-xs font-extrabold">${sec.title}</div>
+        <ul class="space-y-1.5 text-[13px] text-toss-ink leading-relaxed">
+          ${(sec.items.length ? sec.items : ['분석 내용이 없습니다.']).map(line =>
+            `<li class="flex items-start gap-2"><span class="mt-1.5 w-1.5 h-1.5 rounded-full bg-current opacity-50 shrink-0"></span><span>${escapeHtml(line)}</span></li>`
+          ).join('')}
+        </ul>
+      </div>
+    `).join('');
+  }
+
+  function switchDividendTaxMode(mode) {
+    DIVIDEND_TAX_MODE = mode;
+    const btnAfter = document.getElementById('btn-div-after');
+    const btnPre = document.getElementById('btn-div-pre');
+    if (mode === 'after') {
+      btnAfter.className = 'px-3 py-1 rounded-lg bg-white text-toss-ink shadow-xs cursor-pointer';
+      btnPre.className = 'px-3 py-1 rounded-lg text-toss-sub cursor-pointer';
+    } else {
+      btnPre.className = 'px-3 py-1 rounded-lg bg-white text-toss-ink shadow-xs cursor-pointer';
+      btnAfter.className = 'px-3 py-1 rounded-lg text-toss-sub cursor-pointer';
+    }
+    if (CURRENT_DIAGNOSIS && CURRENT_DIAGNOSIS.analysis) {
+      renderDividendSection(CURRENT_DIAGNOSIS.analysis.dividends || {});
+    }
+  }
+
+  function renderDividendSection(div) {
+    const isAfter = DIVIDEND_TAX_MODE === 'after';
+    const annual = isAfter ? div.annual_after_tax_krw : div.annual_pre_tax_krw;
+    const monthlyAvg = isAfter ? div.monthly_avg_after_tax_krw : div.monthly_avg_pre_tax_krw;
+    const currentMonthVal = isAfter ? div.current_month_after_tax_krw : div.current_month_pre_tax_krw;
+    const taxLabel = isAfter ? '세후' : '세전';
+
+    document.getElementById('modal-div-kpis').innerHTML = `
+      <div class="rounded-xl bg-slate-50 p-3">
+        <div class="text-[11px] text-toss-sub">연 총 예상 배당 (${taxLabel})</div>
+        <div class="mt-1 text-sm sm:text-base font-extrabold text-toss-ink">${fmtKrw(annual)}</div>
+      </div>
+      <div class="rounded-xl bg-slate-50 p-3">
+        <div class="text-[11px] text-toss-sub">월평균 예상 (${taxLabel})</div>
+        <div class="mt-1 text-sm sm:text-base font-extrabold text-toss-blue">${fmtKrw(monthlyAvg)}</div>
+      </div>
+      <div class="rounded-xl bg-slate-50 p-3">
+        <div class="text-[11px] text-toss-sub">${div.current_month || ''}월 예상 (${taxLabel})</div>
+        <div class="mt-1 text-sm sm:text-base font-extrabold text-toss-ink">${fmtKrw(currentMonthVal)}</div>
+      </div>
+    `;
+
+    const schedule = div.monthly_schedule || [];
+    const values = schedule.map(m => isAfter ? m.after_tax_krw : m.pre_tax_krw);
+    const labels = schedule.map(m => m.label);
+
+    const ctx = document.getElementById('dividendBarChart');
+    if (DIVIDEND_CHART) {
+      DIVIDEND_CHART.destroy();
+    }
+
+    DIVIDEND_CHART = new Chart(ctx, {
+      type: 'bar',
+      data: {
+        labels,
+        datasets: [{
+          label: `${taxLabel} 예상 배당금`,
+          data: values,
+          backgroundColor: schedule.map(m => m.month === SELECTED_MONTH ? '#1B64DA' : '#93C5FD'),
+          hoverBackgroundColor: '#3182F6',
+          borderRadius: 8,
+          maxBarThickness: 28,
+        }],
+      },
+      options: {
+        responsive: true,
+        maintainAspectRatio: false,
+        onClick: (_, elements) => {
+          if (elements && elements.length > 0) {
+            const idx = elements[0].index;
+            SELECTED_MONTH = schedule[idx].month;
+            renderMonthDetail(schedule[idx], isAfter);
+            DIVIDEND_CHART.data.datasets[0].backgroundColor = schedule.map(
+              m => m.month === SELECTED_MONTH ? '#1B64DA' : '#93C5FD'
+            );
+            DIVIDEND_CHART.update();
+          }
+        },
+        plugins: {
+          legend: { display: false },
+          tooltip: {
+            callbacks: {
+              label: (context) => {
+                const entry = schedule[context.dataIndex];
+                const amount = isAfter ? entry.after_tax_krw : entry.pre_tax_krw;
+                const lines = [` ${entry.label} 합계 (${taxLabel}): ${fmtKrw(amount)}`];
+                (entry.items || []).forEach(it => {
+                  const val = isAfter ? it.after_tax_krw : it.pre_tax_krw;
+                  lines.push(`  • ${it.name} (${it.ticker}): ${fmtKrw(val)}`);
+                });
+                return lines;
+              },
+            },
+          },
+        },
+        scales: {
+          x: { grid: { display: false }, ticks: { color: '#6B7684', font: { size: 11 } } },
+          y: {
+            beginAtZero: true,
+            grid: { color: '#F1F5F9' },
+            ticks: {
+              color: '#8B95A1',
+              font: { size: 11 },
+              callback: (v) => `${Number(v).toLocaleString()}원`,
+            },
+          },
+        },
+      },
+    });
+
+    const selectedEntry = schedule.find(m => m.month === SELECTED_MONTH) || schedule[0];
+    if (selectedEntry) {
+      renderMonthDetail(selectedEntry, isAfter);
+    }
+
+    const taxSummary = div.tax_summary || {};
+    document.getElementById('modal-tax-notes').innerHTML = `
+      <div>• ${escapeHtml(taxSummary.us_tax_note || '미국 주식·ETF 15% 차감')} (세전 ${fmtKrw(taxSummary.us_pre_tax_krw)} → 세후 ${fmtKrw(taxSummary.us_after_tax_krw)})</div>
+      <div>• ${escapeHtml(taxSummary.isa_tax_note || 'ISA 절세 계좌 구분')} (연 ${fmtKrw(taxSummary.isa_after_tax_krw)})</div>
+      <div>• ${escapeHtml(div.concentration_note || '')}</div>
+    `;
+  }
+
+  function renderMonthDetail(entry, isAfter) {
+    const box = document.getElementById('modal-month-detail');
+    const items = entry.items || [];
+    const totalVal = isAfter ? entry.after_tax_krw : entry.pre_tax_krw;
+    if (items.length === 0) {
+      box.innerHTML = `<div class="text-toss-muted"><strong class="text-toss-ink">${entry.label}</strong>에는 예정된 배당 지급 종목이 없습니다.</div>`;
+      return;
+    }
+    box.innerHTML = `
+      <div class="flex items-center justify-between font-bold text-toss-ink">
+        <span>${entry.label} 지급 예정 종목 (${items.length}건)</span>
+        <span class="text-toss-blue">${fmtKrw(totalVal)}</span>
+      </div>
+      <div class="space-y-1.5 pt-1">
+        ${items.map(it => `
+          <div class="flex items-center justify-between gap-2 text-xs">
+            <span class="text-toss-sub truncate">
+              <strong class="text-toss-ink">${escapeHtml(it.name)}</strong> (${escapeHtml(it.ticker)}) · ${escapeHtml(it.tax_note)}
+            </span>
+            <span class="font-semibold text-toss-ink shrink-0">
+              ${fmtKrw(isAfter ? it.after_tax_krw : it.pre_tax_krw)}
+            </span>
+          </div>
+        `).join('')}
+      </div>
+    `;
+  }
+
+  async function sendDiagnosisToDiscord() {
+    try {
+      const res = await fetch('/api/discord/diagnosis', { method: 'POST' });
+      const data = await res.json();
+      showToast(data.message || '요청이 처리되었습니다.', res.ok && data.ok);
+    } catch (err) {
+      showToast('디스코드 발송 중 통신 오류가 발생했습니다.', false);
+    }
+  }
+
+  // ------------------------------------------------------------------
+  // Asset Filter & CRUD Modal (Phase 1)
+  // ------------------------------------------------------------------
+  function filterAssets(group, btnEl) {
+    document.querySelectorAll('.filter-btn').forEach(b => {
+      b.className = 'filter-btn px-3 py-1.5 rounded-lg font-semibold bg-slate-100 text-toss-sub hover:bg-slate-200 cursor-pointer';
+    });
+    btnEl.className = 'filter-btn px-3 py-1.5 rounded-lg font-semibold bg-toss-ink text-white cursor-pointer';
+
+    document.querySelectorAll('.asset-row').forEach(row => {
+      const t = row.dataset.type;
+      const show =
+        group === 'ALL' ||
+        (group === 'INVEST' && ['US_STOCK', 'US_ETF', 'ISA_ETF'].includes(t)) ||
+        (group === t);
+      row.style.display = show ? '' : 'none';
+    });
+  }
+
+  function onAssetTypeChange(preserveValues = false) {
+    const type = document.getElementById('field-asset-type').value;
+    const secInvest = document.getElementById('section-invest');
+    const secCash = document.getElementById('section-cash');
+    const secSavings = document.getElementById('section-savings');
+    const wrapDef = document.getElementById('wrap-defensive');
+
+    secInvest.classList.add('hidden');
+    secCash.classList.add('hidden');
+    secSavings.classList.add('hidden');
+    wrapDef.classList.add('hidden');
+    wrapDef.classList.remove('flex');
+
+    if (['US_STOCK', 'US_ETF', 'ISA_ETF'].includes(type)) {
+      secInvest.classList.remove('hidden');
+      if (['US_ETF', 'ISA_ETF'].includes(type)) {
+        wrapDef.classList.remove('hidden');
+        wrapDef.classList.add('flex');
+      }
+      if (!preserveValues) {
+        document.getElementById('field-currency-invest').value = type === 'ISA_ETF' ? 'KRW' : 'USD';
+        document.getElementById('field-account').value = type === 'ISA_ETF' ? 'ISA 계좌' : '토스증권';
+      }
+    } else if (type === 'CASH') {
+      secCash.classList.remove('hidden');
+      if (!preserveValues) {
+        document.getElementById('field-account').value = '토스증권';
+      }
+    } else if (type === 'SAVINGS') {
+      secSavings.classList.remove('hidden');
+      if (!preserveValues) {
+        document.getElementById('field-account').value = '은행 적금';
+      }
+    }
+  }
+
+  function openCreateModal() {
+    document.getElementById('modal-title').textContent = '자산 추가';
+    document.getElementById('field-id').value = '';
+    document.getElementById('asset-form').reset();
+    document.getElementById('field-asset-type').value = 'US_STOCK';
+    document.getElementById('form-error').classList.add('hidden');
+    onAssetTypeChange(false);
+    const modal = document.getElementById('asset-modal');
+    modal.classList.remove('hidden');
+    modal.classList.add('flex');
+  }
+
+  function openEditModal(id) {
+    const item = ASSETS_MAP[id];
+    if (!item) return;
+
+    document.getElementById('modal-title').textContent = '자산 수정';
+    document.getElementById('field-id').value = item.id;
+    document.getElementById('field-asset-type').value = item.asset_type;
+    document.getElementById('field-name').value = item.name || '';
+    document.getElementById('field-account').value = item.account_name || '';
+    document.getElementById('field-memo').value = item.memo || '';
+    document.getElementById('form-error').classList.add('hidden');
+
+    onAssetTypeChange(true);
+
+    if (['US_STOCK', 'US_ETF', 'ISA_ETF'].includes(item.asset_type)) {
+      document.getElementById('field-ticker').value = item.ticker || '';
+      document.getElementById('field-currency-invest').value = item.currency || 'USD';
+      document.getElementById('field-quantity').value = item.quantity || 0;
+      document.getElementById('field-avg-price').value = item.avg_price || 0;
+      document.getElementById('field-current-price').value = item.current_price || 0;
+      document.getElementById('field-is-defensive').checked = Boolean(item.is_defensive);
+    } else if (item.asset_type === 'CASH') {
+      document.getElementById('field-cash-amount').value = item.amount || 0;
+      document.getElementById('field-currency-cash').value = item.currency || 'KRW';
+    } else if (item.asset_type === 'SAVINGS') {
+      document.getElementById('field-savings-amount').value = item.amount || 0;
+      document.getElementById('field-monthly').value = item.monthly_contribution || 0;
+      document.getElementById('field-maturity-date').value = item.maturity_date || '';
+    }
+
+    const modal = document.getElementById('asset-modal');
+    modal.classList.remove('hidden');
+    modal.classList.add('flex');
+  }
+
+  function closeModal() {
+    const modal = document.getElementById('asset-modal');
+    modal.classList.add('hidden');
+    modal.classList.remove('flex');
+  }
+
+  async function submitAssetForm(event) {
+    event.preventDefault();
+    const errBox = document.getElementById('form-error');
+    errBox.classList.add('hidden');
+
+    const id = document.getElementById('field-id').value;
+    const type = document.getElementById('field-asset-type').value;
+    const payload = {
+      asset_type: type,
+      name: document.getElementById('field-name').value.trim(),
+      account_name: document.getElementById('field-account').value.trim(),
+      memo: document.getElementById('field-memo').value.trim(),
+    };
+
+    if (['US_STOCK', 'US_ETF', 'ISA_ETF'].includes(type)) {
+      payload.ticker = document.getElementById('field-ticker').value.trim().toUpperCase();
+      payload.currency = document.getElementById('field-currency-invest').value;
+      payload.quantity = Number(document.getElementById('field-quantity').value || 0);
+      payload.avg_price = Number(document.getElementById('field-avg-price').value || 0);
+      payload.current_price = Number(document.getElementById('field-current-price').value || 0);
+      payload.is_defensive = document.getElementById('field-is-defensive').checked;
+    } else if (type === 'CASH') {
+      payload.currency = document.getElementById('field-currency-cash').value;
+      payload.amount = Number(document.getElementById('field-cash-amount').value || 0);
+    } else if (type === 'SAVINGS') {
+      payload.currency = 'KRW';
+      payload.amount = Number(document.getElementById('field-savings-amount').value || 0);
+      payload.monthly_contribution = Number(document.getElementById('field-monthly').value || 0);
+      payload.maturity_date = document.getElementById('field-maturity-date').value;
+    }
+
+    const btn = document.getElementById('btn-submit-asset');
+    btn.disabled = true;
+    btn.textContent = '저장 중...';
+
+    try {
+      const url = id ? `/api/assets/${id}` : '/api/assets';
+      const method = id ? 'PUT' : 'POST';
+      const res = await fetch(url, {
+        method,
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(payload),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        errBox.textContent = data.detail || '입력값을 다시 확인해 주세요.';
+        errBox.classList.remove('hidden');
+        return;
+      }
+      window.location.reload();
+    } catch (err) {
+      errBox.textContent = '저장 중 오류가 발생했습니다.';
+      errBox.classList.remove('hidden');
+    } finally {
+      btn.disabled = false;
+      btn.textContent = '저장하기';
+    }
+  }
+
+  async function confirmDeleteAsset(id, name) {
+    if (!confirm(`'${name}' 자산을 삭제할까요?`)) return;
+    try {
+      const res = await fetch(`/api/assets/${id}`, { method: 'DELETE' });
+      if (res.ok) {
+        window.location.reload();
+      } else {
+        showToast('자산 삭제에 실패했습니다.', false);
+      }
+    } catch (err) {
+      showToast('서버 통신 오류가 발생했습니다.', false);
+    }
+  }
+</script>
+{% endblock %}

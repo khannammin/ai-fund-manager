@@ -1,0 +1,22 @@
+{
+  "version": "v1.0",
+  "description": "워렌 버핏 스타일 기본 전략 파라미터 (Phase 1 기준)",
+  "guardrails": {
+    "max_single_stock_weight": 0.15,
+    "max_single_sector_weight": 0.30,
+    "min_emergency_cash_weight": 0.05,
+    "savings_maturity_alert_days": 30
+  },
+  "target_allocations": {
+    "OVERHEATED": {"core_etf": 0.50, "value_stock": 0.25, "safe_asset": 0.25},
+    "NEUTRAL": {"core_etf": 0.55, "value_stock": 0.30, "safe_asset": 0.15},
+    "CORRECTION": {"core_etf": 0.55, "value_stock": 0.35, "safe_asset": 0.10},
+    "FEAR": {"core_etf": 0.55, "value_stock": 0.40, "safe_asset": 0.05}
+  },
+  "screener": {
+    "min_buffett_score": 70,
+    "min_market_cap_usd": 10000000000,
+    "max_debt_to_equity": 200.0,
+    "min_discount_rate": 0.10
+  }
+}
