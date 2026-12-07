@@ -88,7 +88,7 @@ templates.env.filters["num"] = _format_num
 
 
 class AssetPayload(BaseModel):
-    asset_type: Literal["US_STOCK", "US_ETF", "ISA_ETF", "CASH", "SAVINGS"]
+    asset_type: Literal["US_STOCK", "KR_STOCK", "US_ETF", "ISA_ETF", "CASH", "SAVINGS"]
     name: str = Field(..., min_length=1, max_length=100)
     ticker: str = ""
     account_name: str = ""

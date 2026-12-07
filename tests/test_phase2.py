@@ -162,7 +162,9 @@ def test_account_tax_placement_and_ex_dividend_d7():
     assert far is None
 
 
-def test_three_stage_screener_excludes_value_trap_and_respects_cash_only():
+def test_three_stage_screener_excludes_value_trap_and_respects_cash_only(monkeypatch):
+    monkeypatch.setenv("GEMINI_API_KEY", "")
+    monkeypatch.setenv("DATABASE_URL", "")
     portfolio_summary = calculate_portfolio_summary(
         [
             {

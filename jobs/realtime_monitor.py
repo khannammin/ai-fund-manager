@@ -118,7 +118,7 @@ def run_realtime_monitor(
     # 감시 리스트 구성: 보유 종목 + 최근 1차 통과 관심 우량주
     watch_map: dict[str, dict[str, Any]] = {}
     for a in assets:
-        if a.get("asset_type") not in ("US_STOCK", "US_ETF", "ISA_ETF"):
+        if a.get("asset_type") not in ("US_STOCK", "KR_STOCK", "US_ETF", "ISA_ETF"):
             continue
         sym = str(a.get("ticker") or "").strip().upper()
         if not sym:

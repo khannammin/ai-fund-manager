@@ -93,7 +93,7 @@ def run_daily_briefing_job(
     remaining_assets = [
         a
         for a in assets
-        if a.get("asset_type") in ("US_STOCK", "US_ETF", "ISA_ETF")
+        if a.get("asset_type") in ("US_STOCK", "KR_STOCK", "US_ETF", "ISA_ETF")
         and str(a.get("ticker") or "").upper() not in existing_ex_tickers
     ]
     if remaining_assets:

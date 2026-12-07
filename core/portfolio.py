@@ -107,7 +107,7 @@ def evaluate_asset(
     is_maturity_soon = False
     is_matured = False
 
-    if asset_type in ("US_STOCK", "US_ETF", "ISA_ETF"):
+    if asset_type in ("US_STOCK", "KR_STOCK", "US_ETF", "ISA_ETF"):
         qty = float(asset.get("quantity") or 0.0)
         avg_price = float(asset.get("avg_price") or 0.0)
         current_price = float(asset.get("current_price") or 0.0) or avg_price
@@ -198,7 +198,13 @@ def calculate_portfolio_summary(
         if item["asset_type"] in ("US_ETF", "ISA_ETF") and not item["is_defensive_etf"]
     )
     value_stock_krw = sum(
+        item["valuation_krw"] for item in evaluated if item["asset_type"] in ("US_STOCK", "KR_STOCK")
+    )
+    us_stock_krw = sum(
         item["valuation_krw"] for item in evaluated if item["asset_type"] == "US_STOCK"
+    )
+    kr_stock_krw = sum(
+        item["valuation_krw"] for item in evaluated if item["asset_type"] == "KR_STOCK"
     )
 
     # SPEC 4-1: 전체 안전자산 비중 = (예수금 + 적금 + 채권/금 방어 ETF) / 총 순자산
@@ -237,7 +243,7 @@ def calculate_portfolio_summary(
         item["weight_pct"] = weight
 
         # SPEC 5: 각 종목 옆에 유지 / 추가매수 / 고평가 주의 뱃지 1개만 표시
-        if item["asset_type"] == "US_STOCK":
+        if item["asset_type"] in ("US_STOCK", "KR_STOCK"):
             if weight > max_single_stock_pct:
                 item["status_badge"] = "고평가 주의"
                 item["status_tone"] = "danger"
@@ -295,7 +301,9 @@ def calculate_portfolio_summary(
         )
 
     # 총 투자 손익 (주식 + ETF 기준)
-    invested_assets = [a for a in evaluated if a["asset_type"] in ("US_STOCK", "US_ETF", "ISA_ETF")]
+    invested_assets = [
+        a for a in evaluated if a["asset_type"] in ("US_STOCK", "KR_STOCK", "US_ETF", "ISA_ETF")
+    ]
     total_invested_cost_krw = sum(a["cost_basis_krw"] for a in invested_assets)
     total_invested_value_krw = sum(a["valuation_krw"] for a in invested_assets)
     total_profit_loss_krw = total_invested_value_krw - total_invested_cost_krw
@@ -308,7 +316,8 @@ def calculate_portfolio_summary(
     # 홈 화면 도넛 차트 데이터 (0원 항목 제외)
     donut_segments_raw = [
         {"label": "코어 ETF", "value": core_etf_krw, "color": "#3182F6"},
-        {"label": "미국 개별주", "value": value_stock_krw, "color": "#6366F1"},
+        {"label": "미국 개별주", "value": us_stock_krw, "color": "#6366F1"},
+        {"label": "국내 주식", "value": kr_stock_krw, "color": "#8B5CF6"},
         {"label": "예수금", "value": investable_cash_krw, "color": "#10B981"},
         {"label": "적금", "value": savings_total_krw, "color": "#94A3B8"},
         {"label": "방어 ETF", "value": defensive_etf_krw, "color": "#F59E0B"},
@@ -317,9 +326,10 @@ def calculate_portfolio_summary(
         {**seg, "pct": pct(seg["value"])} for seg in donut_segments_raw if seg["value"] > 0
     ]
 
-    # Phase 1.5 확장: 5종 자산군 비중 (미국개별주 / 미국ETF / ISA ETF / 예수금 / 적금)
+    # Phase 1.5 확장: 자산군 비중 (미국개별주 / 국내주식 / 미국ETF / ISA ETF / 예수금 / 적금)
     asset_type_colors = {
         "US_STOCK": "#6366F1",
+        "KR_STOCK": "#8B5CF6",
         "US_ETF": "#3182F6",
         "ISA_ETF": "#0EA5E9",
         "CASH": "#10B981",

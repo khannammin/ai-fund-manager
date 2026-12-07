@@ -168,6 +168,14 @@ def fetch_ticker_snapshot(
     if not symbol:
         return empty_snapshot
 
+    # 국내주식 6자리 코드만 입력한 경우 (.KS / .KQ 미기재) 코스피(.KS) → 코스닥(.KQ) 자동 탐색
+    if asset_type == "KR_STOCK" and symbol.isdigit() and len(symbol) == 6:
+        for suffix in (".KS", ".KQ"):
+            cand = fetch_ticker_snapshot(f"{symbol}{suffix}", asset_type="KR_STOCK", reference_date=reference_date)
+            if cand.get("price_live"):
+                return {**cand, "ticker": symbol}
+        return empty_snapshot
+
     try:
         yf_ticker = yf.Ticker(symbol)
     except Exception:
@@ -274,7 +282,7 @@ def fetch_portfolio_market_data(
     for asset in assets:
         asset_type = asset.get("asset_type", "")
         ticker = str(asset.get("ticker") or "").strip().upper()
-        if asset_type not in ("US_STOCK", "US_ETF", "ISA_ETF") or not ticker:
+        if asset_type not in ("US_STOCK", "KR_STOCK", "US_ETF", "ISA_ETF") or not ticker:
             continue
         if ticker in snapshots:
             continue
@@ -750,7 +758,7 @@ def fetch_holding_ex_dividends(
     seen_tickers: dict[str, dict[str, Any]] = {}
 
     for asset in assets:
-        if asset.get("asset_type") not in ("US_STOCK", "US_ETF", "ISA_ETF"):
+        if asset.get("asset_type") not in ("US_STOCK", "KR_STOCK", "US_ETF", "ISA_ETF"):
             continue
         ticker = str(asset.get("ticker") or "").strip().upper()
         if not ticker:
@@ -839,6 +847,13 @@ def fetch_intraday_quote(
         "fetch_ok": False,
     }
     if not symbol:
+        return empty
+
+    if symbol.isdigit() and len(symbol) == 6:
+        for suffix in (".KS", ".KQ"):
+            cand = fetch_intraday_quote(f"{symbol}{suffix}", reference_date=reference_date)
+            if cand.get("fetch_ok"):
+                return {**cand, "ticker": symbol}
         return empty
 
     try:

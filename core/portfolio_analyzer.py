@@ -8,6 +8,7 @@ from typing import Any
 from core.portfolio import calculate_portfolio_summary
 
 US_DIVIDEND_TAX_RATE = 0.15
+KR_DIVIDEND_TAX_RATE = 0.154
 ISA_TAX_FREE_RATE = 0.0
 
 FINANCIAL_SECTOR_KEYWORDS = ("financial", "bank", "insurance")
@@ -53,7 +54,7 @@ def calculate_dividend_calendar(
 
     for asset in evaluated_assets:
         asset_type = asset.get("asset_type", "")
-        if asset_type not in ("US_STOCK", "US_ETF", "ISA_ETF"):
+        if asset_type not in ("US_STOCK", "KR_STOCK", "US_ETF", "ISA_ETF"):
             continue
         ticker = str(asset.get("ticker") or "").strip().upper()
         qty = float(asset.get("quantity") or 0.0)
@@ -71,6 +72,13 @@ def calculate_dividend_calendar(
         if asset_type in ("US_STOCK", "US_ETF"):
             tax_rate = US_DIVIDEND_TAX_RATE
             tax_note = "미국 배당세 15% 차감"
+        elif asset_type == "KR_STOCK":
+            if "ISA" in str(asset.get("account_name") or "").upper():
+                tax_rate = ISA_TAX_FREE_RATE
+                tax_note = "ISA 계좌 국내주식 (비과세 한도 내)"
+            else:
+                tax_rate = KR_DIVIDEND_TAX_RATE
+                tax_note = "국내 배당소득세 15.4% 차감"
         else:
             tax_rate = ISA_TAX_FREE_RATE
             tax_note = "ISA 절세 계좌 (비과세 한도 내)"
@@ -169,7 +177,7 @@ def calculate_dividend_calendar(
 def evaluate_guardrails(summary: dict[str, Any]) -> list[dict[str, Any]]:
     """Evaluate 3 core SPEC guardrails as traffic lights (good / warning / danger)."""
     evaluated_assets = summary.get("assets", [])
-    us_stocks = [a for a in evaluated_assets if a["asset_type"] == "US_STOCK"]
+    us_stocks = [a for a in evaluated_assets if a["asset_type"] in ("US_STOCK", "KR_STOCK")]
 
     # 1. 단일 종목 15% 상한
     if us_stocks:
@@ -277,7 +285,7 @@ def evaluate_stock_buffett_checks(
     results: list[dict[str, Any]] = []
 
     for asset in evaluated_assets:
-        if asset.get("asset_type") != "US_STOCK":
+        if asset.get("asset_type") not in ("US_STOCK", "KR_STOCK"):
             continue
         ticker = str(asset.get("ticker") or "").strip().upper()
         snap = market_tickers.get(ticker, {})
@@ -444,7 +452,7 @@ def run_portfolio_analysis(
         copied = dict(asset)
         ticker = str(copied.get("ticker") or "").strip().upper()
         snap = tickers_map.get(ticker)
-        if snap and copied.get("asset_type") in ("US_STOCK", "US_ETF", "ISA_ETF"):
+        if snap and copied.get("asset_type") in ("US_STOCK", "KR_STOCK", "US_ETF", "ISA_ETF"):
             live_price = snap.get("current_price")
             live_sector = snap.get("sector")
             update_entry: dict[str, Any] = {"id": copied["id"]}
@@ -455,7 +463,7 @@ def run_portfolio_analysis(
             if live_sector and not copied.get("sector"):
                 copied["sector"] = live_sector
                 update_entry["sector"] = live_sector
-            elif live_sector and copied.get("asset_type") == "US_STOCK":
+            elif live_sector and copied.get("asset_type") in ("US_STOCK", "KR_STOCK"):
                 copied["sector"] = live_sector
                 update_entry["sector"] = live_sector
             if len(update_entry) > 1:
@@ -478,7 +486,7 @@ def run_portfolio_analysis(
     holding_ex_dividends: list[dict[str, Any]] = []
     ex_div_by_ticker: dict[str, dict[str, Any]] = {}
     for a in summary["assets"]:
-        if a.get("asset_type") not in ("US_STOCK", "US_ETF", "ISA_ETF"):
+        if a.get("asset_type") not in ("US_STOCK", "KR_STOCK", "US_ETF", "ISA_ETF"):
             continue
         sym = str(a.get("ticker") or "").strip().upper()
         snap = tickers_map.get(sym) or {}

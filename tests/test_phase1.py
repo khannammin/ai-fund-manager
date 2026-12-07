@@ -299,3 +299,23 @@ def test_web_app_pages_and_api(tmp_path):
         del_res = client.delete(f"/api/assets/{new_id}")
         assert del_res.status_code == 200
         assert len(client.get("/api/assets").json()["assets"]) == 4
+
+        # 국내 주식 (KR_STOCK) 등록·수정·삭제 확인
+        kr_res = client.post(
+            "/api/assets",
+            json={
+                "asset_type": "KR_STOCK",
+                "name": "삼성전자",
+                "ticker": "005930",
+                "currency": "KRW",
+                "quantity": 10,
+                "avg_price": 60000,
+                "current_price": 65000,
+            },
+        )
+        assert kr_res.status_code == 201
+        kr_asset = kr_res.json()["asset"]
+        assert kr_asset["asset_type"] == "KR_STOCK"
+        assert kr_asset["currency"] == "KRW"
+        assert "국내 주식" in client.get("/portfolio").text
+        assert client.delete(f"/api/assets/{kr_asset['id']}").status_code == 200

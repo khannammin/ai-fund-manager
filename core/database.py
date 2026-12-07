@@ -20,12 +20,13 @@ DEFAULT_DB_PATH = PROJECT_ROOT / "data" / "fund_manager.db"
 
 _INITIALIZED_PG_URLS: set[str] = set()
 
-ASSET_TYPES = ("US_STOCK", "US_ETF", "ISA_ETF", "CASH", "SAVINGS")
+ASSET_TYPES = ("US_STOCK", "KR_STOCK", "US_ETF", "ISA_ETF", "CASH", "SAVINGS")
 CURRENCIES = ("KRW", "USD")
 DEFENSIVE_TICKERS = {"SGOV", "IEF", "GLD", "TLT", "SHV", "BIL", "IAU"}
 
 ASSET_TYPE_LABELS = {
     "US_STOCK": "미국 개별주",
+    "KR_STOCK": "국내 주식",
     "US_ETF": "미국 ETF",
     "ISA_ETF": "ISA ETF",
     "CASH": "예수금",
@@ -263,7 +264,7 @@ def init_db(db_path: str | Path | None = None) -> str | Path:
             CREATE TABLE IF NOT EXISTS assets (
                 id INTEGER PRIMARY KEY AUTOINCREMENT,
                 asset_type TEXT NOT NULL CHECK (
-                    asset_type IN ('US_STOCK', 'US_ETF', 'ISA_ETF', 'CASH', 'SAVINGS')
+                    asset_type IN ('US_STOCK', 'KR_STOCK', 'US_ETF', 'ISA_ETF', 'CASH', 'SAVINGS')
                 ),
                 name TEXT NOT NULL,
                 ticker TEXT NOT NULL DEFAULT '',
@@ -393,6 +394,50 @@ def init_db(db_path: str | Path | None = None) -> str | Path:
             )
             """
         )
+        # 기존 DB에 KR_STOCK CHECK 제약이 없으면 안전하게 마이그레이션
+        if backend == "postgresql":
+            conn.execute("ALTER TABLE assets DROP CONSTRAINT IF EXISTS assets_asset_type_check")
+            conn.execute(
+                """
+                ALTER TABLE assets ADD CONSTRAINT assets_asset_type_check CHECK (
+                    asset_type IN ('US_STOCK', 'KR_STOCK', 'US_ETF', 'ISA_ETF', 'CASH', 'SAVINGS')
+                )
+                """
+            )
+        else:
+            schema_row = conn.execute(
+                "SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'assets'"
+            ).fetchone()
+            if schema_row and "KR_STOCK" not in (schema_row["sql"] or ""):
+                conn.execute(
+                    """
+                    CREATE TABLE assets_migrated (
+                        id INTEGER PRIMARY KEY AUTOINCREMENT,
+                        asset_type TEXT NOT NULL CHECK (
+                            asset_type IN ('US_STOCK', 'KR_STOCK', 'US_ETF', 'ISA_ETF', 'CASH', 'SAVINGS')
+                        ),
+                        name TEXT NOT NULL,
+                        ticker TEXT NOT NULL DEFAULT '',
+                        account_name TEXT NOT NULL DEFAULT '',
+                        currency TEXT NOT NULL DEFAULT 'KRW' CHECK (currency IN ('KRW', 'USD')),
+                        quantity REAL NOT NULL DEFAULT 0,
+                        avg_price REAL NOT NULL DEFAULT 0,
+                        current_price REAL NOT NULL DEFAULT 0,
+                        amount REAL NOT NULL DEFAULT 0,
+                        monthly_contribution REAL NOT NULL DEFAULT 0,
+                        maturity_date TEXT NOT NULL DEFAULT '',
+                        is_defensive INTEGER NOT NULL DEFAULT 0,
+                        sector TEXT NOT NULL DEFAULT '',
+                        memo TEXT NOT NULL DEFAULT '',
+                        created_at TEXT NOT NULL,
+                        updated_at TEXT NOT NULL
+                    )
+                    """
+                )
+                conn.execute("INSERT INTO assets_migrated SELECT * FROM assets")
+                conn.execute("DROP TABLE assets")
+                conn.execute("ALTER TABLE assets_migrated RENAME TO assets")
+
         conn.commit()
     if backend == "postgresql":
         _INITIALIZED_PG_URLS.add(target)
@@ -432,6 +477,7 @@ def _normalize_asset_payload(data: dict[str, Any]) -> dict[str, Any]:
     ticker = str(data.get("ticker", "") or "").strip().upper()
     default_accounts = {
         "US_STOCK": "토스증권",
+        "KR_STOCK": "토스증권",
         "US_ETF": "토스증권",
         "ISA_ETF": "ISA 계좌",
         "CASH": "토스증권",
@@ -454,7 +500,7 @@ def _normalize_asset_payload(data: dict[str, Any]) -> dict[str, Any]:
     monthly_contribution = 0.0
     maturity_date = ""
 
-    if asset_type in ("US_STOCK", "US_ETF", "ISA_ETF"):
+    if asset_type in ("US_STOCK", "KR_STOCK", "US_ETF", "ISA_ETF"):
         quantity = _to_float(data.get("quantity"), 0.0)
         avg_price = _to_float(data.get("avg_price"), 0.0)
         current_price = _to_float(data.get("current_price"), 0.0)
@@ -514,8 +560,9 @@ def list_assets(db_path: str | Path | None = None) -> list[dict[str, Any]]:
                     WHEN 'US_ETF' THEN 1
                     WHEN 'ISA_ETF' THEN 2
                     WHEN 'US_STOCK' THEN 3
-                    WHEN 'CASH' THEN 4
-                    WHEN 'SAVINGS' THEN 5
+                    WHEN 'KR_STOCK' THEN 4
+                    WHEN 'CASH' THEN 5
+                    WHEN 'SAVINGS' THEN 6
                     ELSE 9
                 END,
                 id ASC

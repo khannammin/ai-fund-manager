@@ -704,7 +704,7 @@ def run_buffett_screener(
     holding_signals: list[dict[str, Any]] = []
     holding_ex_dividends: list[dict[str, Any]] = []
     for held in portfolio_summary.get("assets", []):
-        if held.get("asset_type") not in ("US_STOCK", "US_ETF", "ISA_ETF"):
+        if held.get("asset_type") not in ("US_STOCK", "KR_STOCK", "US_ETF", "ISA_ETF"):
             continue
         sym = str(held.get("ticker") or "").upper()
         ev = all_evaluated_stocks.get(sym)
@@ -724,7 +724,7 @@ def run_buffett_screener(
                         "one_line": f"{held['name']}({sym}) {ex_alert['badge']} ({ex_alert['ex_dividend_date']})",
                     }
                 )
-        if held.get("asset_type") != "US_STOCK":
+        if held.get("asset_type") not in ("US_STOCK", "KR_STOCK"):
             continue
         if held.get("status_badge") == "고평가 주의":
             holding_signals.append(

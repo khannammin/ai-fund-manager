@@ -191,8 +191,8 @@ def test_guardrails_buffett_quick_check_and_missing_data_safety():
     assert analysis["live_price_count"] == 1
     assert len(db_updates) == 1 and db_updates[0]["current_price"] == 240.0
 
-    # 비중 분석(5종 자산군, 통화, 섹터) 존재 확인
-    assert len(analysis["asset_type_breakdown"]) == 5
+    # 비중 분석(6종 자산군, 통화, 섹터) 존재 확인
+    assert len(analysis["asset_type_breakdown"]) == 6
     assert len(analysis["currency_breakdown"]) == 2
     assert any(s["sector"] == "Technology" for s in analysis["sector_breakdown"])
 
