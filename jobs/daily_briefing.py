@@ -18,6 +18,7 @@ from core.database import (  # noqa: E402
     list_assets,
     save_screener_run,
     seed_sample_assets_if_needed,
+    update_asset_market_snapshot,
 )
 from core.discord_notifier import (  # noqa: E402
     build_daily_briefing_payload,
@@ -28,14 +29,73 @@ from core.evolution import (  # noqa: E402
     record_recommendations_from_screener,
 )
 from core.market_data import (  # noqa: E402
-    fetch_holding_ex_dividends,
     fetch_macro_indicators,
-    fetch_usd_krw_rate,
+    fetch_portfolio_market_data,
     is_us_market_open_day,
 )
 from core.portfolio import calculate_portfolio_summary  # noqa: E402
 from core.regime import determine_market_regime  # noqa: E402
 from core.screener import run_buffett_screener  # noqa: E402
+
+
+def _sync_holding_live_prices(
+    assets: list[dict[str, Any]],
+    *,
+    target_date: date | None = None,
+    db_path: str | Path | None = None,
+) -> tuple[list[dict[str, Any]], float, int, list[dict[str, Any]]]:
+    """Fetch live prices & FX for all held stocks/ETFs and persist updated prices to DB."""
+    market_data = fetch_portfolio_market_data(assets, reference_date=target_date)
+    fx_rate = float(market_data.get("usd_krw_rate") or 1400.0)
+    tickers_map: dict[str, dict[str, Any]] = market_data.get("tickers") or {}
+
+    updated_count = 0
+    holding_ex_divs: list[dict[str, Any]] = []
+    refreshed: list[dict[str, Any]] = []
+
+    for asset in assets:
+        copied = dict(asset)
+        if copied.get("asset_type") in ("US_STOCK", "KR_STOCK", "US_ETF", "ISA_ETF"):
+            sym = str(copied.get("ticker") or "").strip().upper()
+            snap = tickers_map.get(sym) or {}
+            live_price = snap.get("current_price")
+            live_sector = snap.get("sector") or ""
+
+            if live_price is not None and float(live_price) > 0:
+                copied["current_price"] = float(live_price)
+                if live_sector and (
+                    not copied.get("sector") or copied.get("asset_type") in ("US_STOCK", "KR_STOCK")
+                ):
+                    copied["sector"] = live_sector
+                update_asset_market_snapshot(
+                    int(copied["id"]),
+                    current_price=float(live_price),
+                    sector=copied.get("sector") or None,
+                    db_path=db_path,
+                )
+                updated_count += 1
+
+            days = snap.get("days_to_ex_dividend")
+            ex_date = str(snap.get("ex_dividend_date") or "").strip()
+            if days is not None and ex_date and 0 <= int(days) <= 7:
+                d = int(days)
+                badge = f"배당락일 D-{d}" if d > 0 else "오늘 배당락일"
+                holding_ex_divs.append(
+                    {
+                        "asset_id": copied.get("id"),
+                        "name": copied["name"],
+                        "ticker": sym,
+                        "account_name": copied.get("account_name", ""),
+                        "ex_dividend_date": ex_date,
+                        "days": d,
+                        "badge": badge,
+                        "one_line": f"{copied['name']}({sym}) {badge} ({ex_date})",
+                    }
+                )
+        refreshed.append(copied)
+
+    holding_ex_divs.sort(key=lambda x: x["days"])
+    return refreshed, fx_rate, updated_count, holding_ex_divs
 
 
 def run_daily_briefing_job(
@@ -45,7 +105,7 @@ def run_daily_briefing_job(
     dry_run: bool = False,
     db_path: str | Path | None = None,
 ) -> dict[str, Any]:
-    """Check NYSE calendar, run regime + 3-stage screener, and dispatch #정기-브리핑."""
+    """Check NYSE calendar, sync live holding prices, run regime + screener, and dispatch #정기-브리핑."""
     market_info = is_us_market_open_day(target_date=target_date)
     if not market_info["is_open"] and not force:
         return {
@@ -57,9 +117,15 @@ def run_daily_briefing_job(
 
     init_db(db_path)
     seed_sample_assets_if_needed(db_path)
-    assets = list_assets(db_path)
+    raw_assets = list_assets(db_path)
 
-    fx_rate, _ = fetch_usd_krw_rate()
+    # 보유 종목(미국주식·국내주식·ETF) 현재가 및 원/달러 환율 자동 갱신
+    assets, fx_rate, price_updated_count, synced_ex_divs = _sync_holding_live_prices(
+        raw_assets,
+        target_date=target_date,
+        db_path=db_path,
+    )
+
     macro = fetch_macro_indicators()
     regime = determine_market_regime(macro, db_path=db_path)
     summary = calculate_portfolio_summary(
@@ -86,21 +152,12 @@ def run_daily_briefing_job(
         db_path=db_path,
     )
 
-    # 유니버스 외 보유 종목까지 배당락일 D-7 이내 보강 체크
-    existing_ex_tickers = {
-        h["ticker"] for h in screener_results.get("holding_ex_dividends", [])
-    }
-    remaining_assets = [
-        a
-        for a in assets
-        if a.get("asset_type") in ("US_STOCK", "KR_STOCK", "US_ETF", "ISA_ETF")
-        and str(a.get("ticker") or "").upper() not in existing_ex_tickers
-    ]
-    if remaining_assets:
-        extra_ex = fetch_holding_ex_dividends(remaining_assets, reference_date=target_date)
-        merged_ex = list(screener_results.get("holding_ex_dividends", [])) + extra_ex
-        merged_ex.sort(key=lambda x: x["days"])
-        screener_results["holding_ex_dividends"] = merged_ex
+    # 보유 종목 배당락일 D-7 이내 병합 (중복 티커 제거)
+    ex_by_ticker = {h["ticker"]: h for h in synced_ex_divs}
+    for h in screener_results.get("holding_ex_dividends", []):
+        ex_by_ticker.setdefault(h["ticker"], h)
+    merged_ex = sorted(ex_by_ticker.values(), key=lambda x: x["days"])
+    screener_results["holding_ex_dividends"] = merged_ex
 
     saved_run = save_screener_run(
         regime,
@@ -122,8 +179,12 @@ def run_daily_briefing_job(
             "dry_run": True,
             "market_info": market_info,
             "run_id": saved_run["id"],
+            "price_updated_count": price_updated_count,
             "payload": payload,
-            "message": f"[드라이런 완료] {market_info['market_date']} 브리핑 생성 완료 (후보 {len(screener_results['candidates'])}건)",
+            "message": (
+                f"[드라이런 완료] {market_info['market_date']} 브리핑 생성 완료 "
+                f"(보유 시세 {price_updated_count}건 갱신 · 후보 {len(screener_results['candidates'])}건)"
+            ),
         }
 
     dispatch = send_daily_briefing(
@@ -138,6 +199,7 @@ def run_daily_briefing_job(
         "dry_run": False,
         "market_info": market_info,
         "run_id": saved_run["id"],
+        "price_updated_count": price_updated_count,
         "message": dispatch["message"],
     }
 

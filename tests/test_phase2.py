@@ -400,3 +400,57 @@ def test_daily_briefing_skips_holiday_and_web_screener_api(tmp_path, monkeypatch
         assert send_res.json()["ok"] is True
         mock_job.assert_called_once()
         assert mock_job.call_args.kwargs["force"] is True
+
+
+def test_daily_briefing_auto_updates_holding_live_prices(tmp_path):
+    from core.database import list_assets
+
+    db_file = tmp_path / "briefing_sync.db"
+    mock_market_data = {
+        "usd_krw_rate": 1350.0,
+        "fx_is_live": True,
+        "tickers": {
+            "AAPL": {"current_price": 255.5, "price_live": True, "sector": "Technology", "ex_dividend_date": "", "days_to_ex_dividend": None},
+            "360750.KS": {"current_price": 24500.0, "price_live": True, "sector": "Index ETF", "ex_dividend_date": "", "days_to_ex_dividend": None},
+        },
+    }
+    mock_macro = {
+        "is_live": True,
+        "vix": 16.0,
+        "sp500_price": 5900.0,
+        "sp500_ma200": 5700.0,
+        "sp500_vs_ma200_pct": 3.5,
+        "sp500_drawdown_pct": -1.2,
+        "us10y_yield": 4.2,
+    }
+    mock_screener = {
+        "strategy_version": "v1.0",
+        "candidates": [],
+        "etf_picks": [],
+        "holding_signals": [],
+        "holding_ex_dividends": [],
+        "excluded": [],
+        "is_ai_generated": False,
+        "source_label": "규칙 기반 분석 (폴백)",
+    }
+
+    with patch("jobs.daily_briefing.fetch_portfolio_market_data", return_value=mock_market_data), patch(
+        "jobs.daily_briefing.fetch_macro_indicators", return_value=mock_macro
+    ), patch(
+        "jobs.daily_briefing.determine_market_regime",
+        return_value=determine_market_regime(mock_macro, include_aux=False),
+    ), patch(
+        "jobs.daily_briefing.run_buffett_screener", return_value=mock_screener
+    ):
+        res = run_daily_briefing_job(
+            target_date=date(2026, 12, 7),
+            force=True,
+            dry_run=True,
+            db_path=db_file,
+        )
+
+    assert res["ok"] is True
+    assert res["price_updated_count"] == 2
+    refreshed = {a["ticker"]: a["current_price"] for a in list_assets(db_file) if a["ticker"]}
+    assert refreshed["AAPL"] == 255.5
+    assert refreshed["360750.KS"] == 24500.0
